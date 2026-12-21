@@ -42,15 +42,24 @@ type Trace struct{ Caption, Text string }
 
 type Report struct {
 	Number, From, To, Made string
-	About, Method          []Row
-	Loss                   Table
-	LossNote               string
-	Traces                 []Trace
-	TraceTitle             string
-	Speed                  *Table
-	SpeedNote              string
+	About                  []Row
+	Parts                  []Part
 	Signed                 string // place and date
 	Signature              []byte // PNG
+}
+
+// Part is what was measured at one location. When there is only one, it needs no name.
+type Part struct {
+	Name          string
+	About, Method []Row
+	Total         Table // every target over the whole period
+	TotalNote     string
+	Loss          Table
+	LossNote      string
+	Traces        []Trace
+	TraceTitle    string
+	Speed         *Table
+	SpeedNote     string
 }
 
 const (
@@ -61,7 +70,7 @@ const (
 
 type doc struct {
 	*fpdf.Fpdf
-	part int
+	chapter, section int
 }
 
 // Write makes the document.
@@ -98,14 +107,53 @@ func Write(r Report) ([]byte, error) {
 	f.CellFormat(width, 7, "за период од "+r.From+" до "+r.To, "", 1, "C", false, 0, "")
 	f.Ln(4)
 	d.rows(r.About)
+	for i, p := range r.Parts {
+		if i > 0 {
+			f.AddPage()
+		}
+		d.write(p, i == len(r.Parts)-1)
+	}
+	d.sign(r.Signed, r.Signature)
+	var out bytes.Buffer
+	if err := f.Output(&out); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// signHeight is the room the signature needs.
+const signHeight = 44.0
+
+func (d *doc) write(r Part, last bool) {
+	// the last table goes to the next page together with the signature, which must not stand alone
+	body := func(least float64, t Table, final bool) float64 {
+		if h := 20 + float64(len(t.Rows))*10.8 + signHeight; last && final && h < 200 {
+			return h
+		}
+		return least
+	}
+	if r.Name != "" {
+		d.chapter, d.section = d.chapter+1, 0
+		d.Ln(6)
+		d.font("golos", "B", 14, 20)
+		d.CellFormat(width, 8, fmt.Sprintf("%d. %s", d.chapter, r.Name), "", 1, "L", false, 0, "")
+		d.Ln(2)
+		d.rows(r.About)
+	}
 
 	d.title("Начин мерења", 20)
 	d.rows(r.Method)
 
-	d.title("Измерени губитак", 24)
+	if len(r.Total.Rows) > 0 {
+		d.title("Збирни резултати", 24)
+		d.table(r.Total)
+		d.note(r.TotalNote)
+	}
+
+	d.title("Измерени губитак", body(24, r.Loss, r.Speed == nil && len(r.Traces) == 0))
 	if len(r.Loss.Rows) == 0 {
 		d.font("golos", "", 10, 20)
-		f.MultiCell(width, 5.5, "У овом периоду није измерен губитак.", "", "L", false)
+		d.MultiCell(width, 5.5, "У овом периоду није измерен губитак.", "", "L", false)
 	} else {
 		d.table(r.Loss)
 	}
@@ -118,16 +166,10 @@ func Write(r Report) ([]byte, error) {
 		}
 	}
 	if r.Speed != nil {
-		d.title("Speedtest", 18)
+		d.title("Speedtest", body(18, *r.Speed, true))
 		d.table(*r.Speed)
 		d.note(r.SpeedNote)
 	}
-	d.sign(r.Signed, r.Signature)
-	var out bytes.Buffer
-	if err := f.Output(&out); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
 }
 
 func (d *doc) font(family, style string, size float64, gray int) {
@@ -196,10 +238,14 @@ func (d *doc) logo(x0, y0, h float64) {
 // title starts a section; body is how much of it must follow on the same page.
 func (d *doc) title(s string, body float64) {
 	d.room(15 + body)
-	d.part++
+	d.section++
+	number := fmt.Sprintf("%d.", d.section)
+	if d.chapter > 0 {
+		number = fmt.Sprintf("%d.%d.", d.chapter, d.section)
+	}
 	d.Ln(6)
 	d.font("golos", "B", 11.5, 20)
-	d.CellFormat(width, 7, fmt.Sprintf("%d. %s", d.part, s), "", 1, "L", false, 0, "")
+	d.CellFormat(width, 7, number+" "+s, "", 1, "L", false, 0, "")
 	d.Ln(1.5)
 }
 
@@ -339,9 +385,13 @@ func (d *doc) trace(t Trace) {
 	d.Ln(3)
 }
 
+// sign closes the document. The machine wrote it; the signature says who stands behind it.
 func (d *doc) sign(signed string, signature []byte) {
-	d.room(34)
+	d.room(signHeight)
 	y := d.GetY() + 24
+	d.font("golos", "", 8.5, 95)
+	d.SetXY(margin, y+14)
+	d.CellFormat(width, 5, "Овај извештај је аутоматски генерисан.", "", 0, "C", false, 0, "")
 	d.SetDrawColor(20, 20, 20)
 	d.SetLineWidth(0.25)
 	const w = 68.0

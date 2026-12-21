@@ -200,6 +200,7 @@ async function preview() {
     } else box.innerHTML = html`<section class="panel"><div class="head"><h2>${name}</h2></div><pre class="log" tabindex="0" aria-label="Почетак датотеке">${await blob.text()}</pre></section>`.s;
   } catch (e) { box.innerHTML = html`<section class="panel panel--bad"><div class="row">${errIcon()}<p>${sentence(e.message)}</p></div></section>`.s; }
 }
+const here = () => dev(state.devices[0]?.id).loc;
 const townOf = (a, id) => a.places[id]?.town || state.locations.find((l) => l.id === id)?.name || '';
 const exporting = {
   title: 'Извоз', form: true,
@@ -207,7 +208,12 @@ const exporting = {
   ready: preview,
   input(el, { account: a }) {
     const f = el.form?.elements;
-    if (el.name === 'location' && f.number) { f.number.value = a.places[el.value]?.number || ''; f.town.value = townOf(a, el.value); } // both belong to the place
+    if (el.name === 'location' && f.number) { // both belong to the place; with all of them every number comes from the account
+      const all = el.value === '*';
+      f.number.value = all ? '' : a.places[el.value]?.number || '';
+      f.number.disabled = all; f.number.placeholder = all ? 'из Налога' : '';
+      f.town.value = townOf(a, all ? here() : el.value);
+    }
     clearTimeout(pdfTimer); pdfTimer = setTimeout(preview, 600); },
   do: {
     get: (b) => act(b, async () => {
@@ -224,7 +230,7 @@ const exporting = {
 <form id="ex" class="stack stack--sm fields" autocomplete="off">
 ${field('od', 'Од', html`<input class="input" id="od" name="from" type="date" value="${q('od', isoDay(week))}">`)}
 ${field('do', 'До', html`<input class="input" id="do" name="to" type="date" value="${q('do', isoDay(today))}">`)}
-${field('lo', 'Локација', html`<select class="input" id="lo" name="location">${places.map((l) => option(l.id, l.name, loc))}</select>`)}
+${field('lo', 'Локација', html`<select class="input" id="lo" name="location">${places.length > 1 && option('*', 'Све локације')}${places.map((l) => option(l.id, l.name, loc))}</select>`)}
 ${k !== 'csv' && field('me', 'Губитак', html`<select class="input" id="me" name="where">${option('isp', 'Код провајдера')}${option('all', 'Сва места')}</select>`)}
 ${k === 'pdf' && html`${field('kr', 'Корисник', html`<input class="input" id="kr" name="customer" type="text" value="${a.name}">`)}${field('bk', 'Број корисника', html`<input class="input measured" id="bk" name="number" type="text" value="${a.places[loc]?.number || ''}">`)}
 ${field('mp', 'Место потписа', html`<input class="input" id="mp" name="town" type="text" value="${townOf(a, loc)}">`)}${field('dp', 'Датум потписа', html`<input class="input" id="dp" name="signed" type="date" value="${isoDay(today)}">`)}

@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS fine(
 CREATE TABLE IF NOT EXISTS minute(
 	dev INTEGER, tgt INTEGER, t INTEGER, router INTEGER, sent INTEGER, lost INTEGER, mn REAL, av REAL, mx REAL, pk REAL,
 	PRIMARY KEY(dev, tgt, t, router)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS jitter(dev INTEGER, tgt INTEGER, t INTEGER, router INTEGER, total REAL, pairs INTEGER, PRIMARY KEY(dev, tgt, t, router)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS traffic(dev INTEGER, t INTEGER, rx INTEGER, tx INTEGER, PRIMARY KEY(dev, t)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS traffic_minute(dev INTEGER, t INTEGER, rx INTEGER, tx INTEGER, rxmax INTEGER, txmax INTEGER, PRIMARY KEY(dev, t)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS game(n INTEGER PRIMARY KEY, dev INTEGER, a INTEGER, b INTEGER);
@@ -163,6 +164,11 @@ func (s *store) add(dev int64, b wire.Batch) error {
 			dev, tgt, minute, router, r.Sent, r.Lost, r.Min, r.Avg, r.Max, r.Avg); err != nil {
 			return err
 		}
+		if r.Pairs > 0 && r.Pairs <= r.Sent && r.Jitter >= 0 {
+			if _, err := tx.Exec(`INSERT INTO jitter VALUES(?,?,?,?,?,?) ON CONFLICT DO UPDATE SET total=total+excluded.total, pairs=pairs+excluded.pairs`, dev, tgt, minute, router, r.Jitter, r.Pairs); err != nil {
+				return err
+			}
+		}
 	}
 	if !fresh {
 		return errOldBatch
@@ -195,7 +201,7 @@ func (s *store) clean() {
 	for _, q := range []struct {
 		table string
 		keep  time.Duration
-	}{{"fine", keepFine}, {"traffic", keepFine}, {"minute", keepMinute}, {"traffic_minute", keepMinute}} {
+	}{{"fine", keepFine}, {"traffic", keepFine}, {"minute", keepMinute}, {"jitter", keepMinute}, {"traffic_minute", keepMinute}} {
 		s.db.Exec(`DELETE FROM `+q.table+` WHERE t < ?`, now.Add(-q.keep).Unix())
 	}
 	s.db.Exec(`DELETE FROM enroll WHERE created < ? AND state <> 'waiting'`, now.Add(-24*time.Hour).Unix())
@@ -280,6 +286,59 @@ func (s *store) sums(dev int64, routers []int64, from, to int64) (map[string]sum
 			return nil, err
 		}
 		out[k] = x
+	}
+	return out, rows.Err()
+}
+
+// total is everything measured towards one target, the minutes with a speed test left out:
+// it fills the line, so those pings say nothing about the provider.
+type total struct {
+	Sent, Lost, Pairs int
+	Avg, Max, Jitter  float64
+	From, To, JFrom   int64 // the first minute, the end of the last, the first with jitter
+}
+
+func (x total) loss() float64 { return sum{Sent: x.Sent, Lost: x.Lost}.loss() }
+
+func (s *store) totals(dev int64, routers []int64, from, to int64) (map[string]total, error) {
+	where := func(table string) string {
+		return ` FROM ` + table + ` JOIN target k ON k.n=tgt WHERE dev=? AND t>=? AND t<? AND router IN ` + in(routers) + ` AND (router, t) NOT IN (
+			SELECT router, t-t%60 FROM speed WHERE state<>'skip' UNION SELECT router, t+40-(t+40)%60 FROM speed WHERE state<>'skip') GROUP BY tgt`
+	}
+	out := map[string]total{}
+	rows, err := s.db.Query(`SELECT k.key, SUM(sent), SUM(lost), COALESCE(SUM(av*(sent-lost))/NULLIF(SUM(sent-lost),0),0), MAX(mx), MIN(t), MAX(t)+60`+where("minute"), dev, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var x total
+		if err := rows.Scan(&k, &x.Sent, &x.Lost, &x.Avg, &x.Max, &x.From, &x.To); err != nil {
+			return nil, err
+		}
+		out[k] = x
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = s.db.Query(`SELECT k.key, SUM(total)/SUM(pairs), SUM(pairs), MIN(t)`+where("jitter"), dev, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var j float64
+		var n int
+		var first int64
+		if err := rows.Scan(&k, &j, &n, &first); err != nil {
+			return nil, err
+		}
+		if x, ok := out[k]; ok {
+			x.Jitter, x.Pairs, x.JFrom = j, n, first
+			out[k] = x
+		}
 	}
 	return out, rows.Err()
 }

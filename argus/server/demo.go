@@ -112,6 +112,10 @@ func Demo(dir string) error {
 						}
 					}
 				}
+				if r.Lost < r.Sent && now.Sub(tx) < 48*time.Hour { // measured only lately, as after an update
+					r.Pairs = r.Sent - 1
+					r.Jitter = float64(r.Pairs) * (0.1 + base[k]*0.03) * (0.6 + rand.Float64()*0.8)
+				}
 				b.Rows = append(b.Rows, r)
 			}
 			if err := st.add(n, b); err != nil {

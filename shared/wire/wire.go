@@ -35,6 +35,9 @@ type Row struct {
 	Min  float64 `json:"mn,omitempty"`
 	Avg  float64 `json:"av,omitempty"`
 	Max  float64 `json:"mx,omitempty"`
+	// Jitter is the sum of the differences between neighbouring pings, Pairs how many there were.
+	Jitter float64 `json:"j,omitempty"`
+	Pairs  int     `json:"jn,omitempty"`
 }
 
 // Batch is everything measured in one slot.

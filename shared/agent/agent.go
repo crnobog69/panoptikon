@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"log"
+	"math"
 	"net/netip"
 	"sync"
 	"time"
@@ -39,8 +40,16 @@ type Agent struct {
 	lossy    [2]int // packets lost in the last two slots, the provider's own address aside
 	traced   time.Time
 	alive    map[string]bool // addresses that have answered at least once
+	last     map[string]answer
 	rx, tx   uint64
 	counted  bool
+}
+
+// answer is the latest ping that came back from a target.
+type answer struct {
+	sec    int64
+	ms     float64
+	router string
 }
 
 type slot struct {
@@ -51,7 +60,7 @@ type slot struct {
 }
 
 func New(host string) *Agent {
-	return &Agent{Host: host, slots: map[int64]*slot{}, alive: map[string]bool{}, programs: []string{"cs2.exe"}, targets: []wire.Target{{Key: internet.String(), Addr: internet.String()}}}
+	return &Agent{Host: host, slots: map[int64]*slot{}, alive: map[string]bool{}, last: map[string]answer{}, programs: []string{"cs2.exe"}, targets: []wire.Target{{Key: internet.String(), Addr: internet.String()}}}
 }
 
 // Set applies what the config says: extra targets, the provider's address and the programs
@@ -223,7 +232,20 @@ func (a *Agent) shoot(sec int64) {
 			}
 			row.Max = max(row.Max, ms)
 			row.Avg += (ms - row.Avg) / got
+			a.jitter(row, tg.Addr, answer{sec, ms, s.router})
 		}()
+	}
+}
+
+// jitter adds the difference from the ping before. A lost one in between is passed over, but
+// after a longer break or behind another router the two have nothing to do with each other.
+// a.mu is held.
+func (a *Agent) jitter(row *wire.Row, addr string, now answer) {
+	was, ok := a.last[addr]
+	a.last[addr] = now
+	if ok && was.router == now.router && now.sec > was.sec && now.sec-was.sec <= wire.Slot {
+		row.Jitter += math.Abs(now.ms - was.ms)
+		row.Pairs++
 	}
 }
 
