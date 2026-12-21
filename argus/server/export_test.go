@@ -162,7 +162,7 @@ func TestExportDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 	tables := strings.Split(strings.TrimSpace(b.String()), "\n\n")
-	want := map[string]int{"merenje": 2, "zbirni rezultati": 4, "skokovi pinga": 3, "periodi sa gubitkom": 2, "speedtest": 1, "putanja paketa": 2, "po minutima": 20}
+	want := map[string]int{"merenje": 2, "zbirni rezultati": 4, "skokovi pinga": 3, "periodi sa gubitkom": 2, "gubitak po opterecenju veze": 0, "speedtest": 1, "putanja paketa": 2, "po minutima": 20}
 	if len(tables) != len(want) {
 		t.Fatalf("%d tables in %s", len(tables), b.String())
 	}

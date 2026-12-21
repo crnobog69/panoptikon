@@ -81,6 +81,7 @@ const events = {
 ${plot(c, { h: 170, aria: `Пинг, ${e.target}, од ${clock(c.from)}` })}</section>
 <div class="cells"><section class="panel"><h3>${e.jump ? 'Највиши пинг по циљу' : 'Губитак по циљу'}</h3>${table('', [['Циљ', 40], ...e.seen.map((d) => [nameOf(dev(d)), 60 / e.seen.length, 1])],
       e.table.map((r) => html`<tr><th scope="row">${r.name}</th>${r.cells.map((x) => (x == null ? html`<td class="num">–</td>` : e.jump ? html`<td class="num">${ms(x.max, r.key === 'router' ? 1 : 0)}</td>` : html`<td class="num${x.loss > 0 ? ' bad' : ''}">${num(x.loss)}${NB}%</td>`))}</tr>`))}</section>
+${e.load && html`<section class="panel"><h3>Саобраћај</h3>${table('', [['Смер', 40], ['Mbit/s', 60, 1]], [['Преузимање', e.load.down], ['Слање', e.load.up]].map(([n, v]) => html`<tr><th scope="row">${n}</th><td class="num">${num(v, 0)}</td></tr>`))}${e.load.full && html`<p>Веза је била пуна, па је ${e.jump ? 'виши пинг' : 'део губитка'} уобичајен.</p>`}</section>`}
 ${e.traces.map((t) => html`<section class="panel"><div class="head"><h3>${t.tool === 'mtr' ? 'mtr' : 'Путања'}, ${nameOf(dev(t.dev))}</h3><span class="measured label">${clock(t.t)}</span></div><pre class="log" tabindex="0" aria-label="Путања пакета">${t.text}</pre></section>`)}</div>
 </div></div>`;
   },

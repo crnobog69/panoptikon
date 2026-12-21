@@ -61,7 +61,8 @@ func Demo(dir string) error {
 		net   string
 	}
 	list := []trouble{{at(1, 21, 42), at(1, 21, 46), placeLAN, 0.06, "nekron", bg.Router}, {at(1, 21, 15), at(1, 21, 18), placeISP, 0.09, "laptop", km.Router}, {at(1, 20, 31), at(1, 20, 37), placeFull, 0, "", bg.Router},
-		{at(2, 19, 48), at(2, 19, 52), placeISP, 0.07, "", bg.Router}, {at(3, 23, 12), at(3, 23, 20), placeISP, 0.03, "", bg.Router}, {at(4, 3, 10), at(4, 3, 16), placeISP, 1, "", bg.Router}}
+		{at(2, 19, 48), at(2, 19, 52), placeISP, 0.07, "", bg.Router}, {at(3, 23, 12), at(3, 23, 20), placeISP, 0.03, "", bg.Router}, {at(4, 3, 10), at(4, 3, 16), placeISP, 1, "", bg.Router},
+		{at(2, 17, 5), at(2, 17, 14), "load", 0.012, "", bg.Router}}
 	for i, d := range []struct {
 		id string
 		on func(t time.Time) bool
@@ -100,6 +101,9 @@ func Demo(dir string) error {
 						r.Avg += 60 + 30*math.Sin(float64(t-x.a)/60)
 						r.Max = r.Avg + 8
 						b.TX = uint64(37e6 / 8 * wire.Slot)
+					}
+					if x.place == "load" && d.id == "nekron" { // someone downloads as fast as the line goes
+						b.RX = uint64(425e6 / 8 * wire.Slot)
 					}
 					if k > 0 || x.place == placeLAN {
 						for range 10 {

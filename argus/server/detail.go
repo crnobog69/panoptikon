@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -124,6 +125,7 @@ type detail struct {
 	Results  []detailSum   `json:"results"`
 	Jumps    []detailJump  `json:"ping_jumps"`
 	Events   []detailEvent `json:"events"`
+	Loads    []detailLoad  `json:"loss_by_load,omitempty"`
 	Speeds   []detailSpeed `json:"speedtests,omitempty"`
 	Traces   []detailTrace `json:"traces,omitempty"`
 }
@@ -173,7 +175,20 @@ type detailEvent struct {
 	Target string                        `json:"target,omitempty"`
 	Down   bool                          `json:"no_internet"`
 	Max    float64                       `json:"max_ping_ms"`
+	Moved  *float64                      `json:"download_mbit"` // while packets were being lost
+	Up     *float64                      `json:"upload_mbit"`
+	Full   *bool                         `json:"line_full"` // null without a Speedtest to compare with
 	Loss   map[string]map[string]float64 `json:"loss_percent"`
+}
+
+// how much was lost while the line was this full; 100 percent is the best Speedtest
+type detailLoad struct {
+	From    int     `json:"load_from_percent"`
+	To      int     `json:"load_to_percent"`
+	Minutes int     `json:"minutes"`
+	Sent    int     `json:"sent"`
+	Lost    int     `json:"lost"`
+	Loss    float64 `json:"loss_percent"`
 }
 
 type detailSpeed struct {
@@ -224,7 +239,7 @@ func (s *Server) detail(x *extract) (*detail, error) {
 				continue
 			}
 			got, spread := y.Lost < y.Sent, y.Spread.count() >= leastSpread
-			d.Results = append(d.Results, detailSum{o.id, s.plainName(k), y.Sent, y.Lost, float64(int(y.loss()*1e4+.5)) / 1e4, some(y.Avg, got),
+			d.Results = append(d.Results, detailSum{o.id, s.plainName(k), y.Sent, y.Lost, math.Round(y.loss()*1e4) / 1e4, some(y.Avg, got),
 				some(min(y.Spread.under(0.95), y.Max), spread), some(min(y.Spread.under(0.99), y.Max), spread), some(y.Max, got), some(y.Jitter, y.Pairs > 0)})
 		}
 	}
@@ -243,12 +258,21 @@ func (s *Server) detail(x *extract) (*detail, error) {
 			d.Jumps = append(d.Jumps, detailJump{when(t), o.id, round2(j.high), round2(j.router), j.near, also})
 		}
 	}
+	best := s.st.capacity(x.site.numbers())
 	for _, g := range x.events {
 		e := detailEvent{Start: when(g.a), End: when(g.b), Down: g.down, Max: round2(g.peak), Loss: map[string]map[string]float64{}}
 		place, target, _ := strings.Cut(g.place, ":")
 		e.Place = map[string]string{placeLAN: "device_to_router", placeISP: "isp", "one": "single_target", placeFull: "upload_full", placePing: "high_ping"}[place]
 		if target != "" {
 			e.Target = s.plainName(target)
+		}
+		traffic, err := s.loadOf(g, best)
+		if err != nil {
+			return nil, err
+		}
+		e.Moved, e.Up = some(traffic.down, traffic.ok), some(traffic.up, traffic.ok)
+		if full := traffic.full(best); traffic.ok && best.known() {
+			e.Full = &full
 		}
 		for _, o := range x.devs {
 			if !slices.Contains(g.devs, o.n) {
@@ -275,6 +299,13 @@ func (s *Server) detail(x *extract) (*detail, error) {
 				}
 			}
 		}
+	}
+	byLoad, err := s.lossByLoad(x, best)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range byLoad {
+		d.Loads = append(d.Loads, detailLoad{int(100*l.from + .5), int(100*l.to + .5), l.minutes, l.sent, l.lost, math.Round(l.loss()*1e4) / 1e4})
 	}
 	if !x.wish.Speedtest {
 		return d, nil
@@ -372,17 +403,27 @@ func (s *Server) writeCSV(list []*extract, w io.Writer) error {
 			c.Write([]string{d.Location, o.Time, o.Device, f(o.Max), f(o.Router), yes[o.Near], strings.Join(o.Also, " ")})
 		}
 	}
-	title("periodi sa gubitkom", "lokacija", "pocetak", "kraj", "mesto", "bez_interneta", "najvisi_ping_ms", "uredjaj", "cilj", "gubitak_%")
+	title("periodi sa gubitkom", "lokacija", "pocetak", "kraj", "mesto", "bez_interneta", "najvisi_ping_ms", "preuzimanje_mbit", "slanje_mbit", "puna_veza", "uredjaj", "cilj", "gubitak_%")
 	for _, d := range all {
 		for _, e := range d.Events {
 			place := map[string]string{"device_to_router": "do rutera", "isp": "provajder", "single_target": "jedan cilj", "upload_full": "zaguseno slanje", "high_ping": "visok ping"}[e.Place]
+			full := ""
+			if e.Full != nil {
+				full = yes[*e.Full]
+			}
 			for _, dev := range slices.Sorted(maps.Keys(e.Loss)) {
 				for _, k := range d.Targets {
 					if v, ok := e.Loss[dev][k.Target]; ok {
-						c.Write([]string{d.Location, e.Start, e.End, place, yes[e.Down], f(e.Max), dev, k.Target, f(v)})
+						c.Write([]string{d.Location, e.Start, e.End, place, yes[e.Down], f(e.Max), p(e.Moved), p(e.Up), full, dev, k.Target, f(v)})
 					}
 				}
 			}
+		}
+	}
+	title("gubitak po opterecenju veze", "lokacija", "opterecenje_od_%", "opterecenje_do_%", "minuta", "poslato", "izgubljeno", "gubitak_%")
+	for _, d := range all {
+		for _, o := range d.Loads {
+			c.Write([]string{d.Location, strconv.Itoa(o.From), strconv.Itoa(o.To), strconv.Itoa(o.Minutes), strconv.Itoa(o.Sent), strconv.Itoa(o.Lost), f(o.Loss)})
 		}
 	}
 	if list[0].wish.Speedtest {

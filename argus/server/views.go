@@ -338,6 +338,17 @@ func (s *Server) apiEvent(r *http.Request) (any, error) {
 	}
 	out := s.eventView(g, s.idByNumber())
 	out["target"], out["seen"], out["table"], out["traces"] = s.targetName(key, mac), ids, table, s.traces(g.router, g.a, g.b)
+	numbers, best := []int64{}, s.st.capacity(routers)
+	for _, d := range devs {
+		numbers = append(numbers, d.n)
+	}
+	traffic, err := s.st.loadDuring(routers, numbers, g.devs, g.a, g.b, best)
+	if err != nil {
+		return nil, err
+	}
+	if traffic.ok {
+		out["load"] = M{"down": traffic.down, "up": traffic.up, "full": traffic.full(best)}
+	}
 	out["chart"] = M{"from": v.from, "step": v.step, "n": v.n, "lines": lines, "games": s.games(devs, v.from, to)}
 	return out, nil
 }

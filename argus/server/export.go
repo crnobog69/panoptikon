@@ -257,18 +257,27 @@ func (s *Server) part(x *extract) (*report.Part, error) {
 			many = true
 		}
 	}
-	cols := []report.Column{{Head: "Р. бр.", Width: 11}, {Head: "Почетак", Width: 19, Mono: true}, {Head: "Трајање", Width: 14, Right: true}}
+	began, wide := day+" 15:04", 19.0
+	if x.from.Year() == x.to.Year() { // the year stands under the title
+		began, wide = "02.01. 15:04", 14
+	}
+	cols := []report.Column{{Head: "Бр.", Width: 8}, {Head: "Почетак", Width: wide, Mono: true}, {Head: "Трајање", Width: 14, Right: true}}
 	if many {
-		cols = append(cols, report.Column{Head: "Уређај", Width: 15})
+		cols = append(cols, report.Column{Head: "Уређај", Width: 13})
 	}
 	if all {
-		cols = append(cols, report.Column{Head: "Место", Width: 25})
+		cols = append(cols, report.Column{Head: "Место", Width: 22})
 	}
-	cols = append(cols, report.Column{Head: "Послато", Width: 14, Right: true, Mono: true})
+	cols = append(cols, report.Column{Head: "Послато", Width: 14, Right: true, Mono: true}, report.Column{Head: "Саобраћај, Mbit/s", Width: 17, Right: true, Mono: true})
+	best, busy := s.st.capacity(x.site.numbers()), false
 	keys := x.keys[:min(len(x.keys), 6)]
 	first := len(cols)
 	for _, k := range keys {
-		cols = append(cols, report.Column{Head: strings.TrimPrefix(s.targetName(k, x.mac), "Провајдер, "), Width: 16, Right: true, Mono: true})
+		wide := 16.0
+		if k == wire.KeyRouter {
+			wide = 13
+		}
+		cols = append(cols, report.Column{Head: strings.TrimPrefix(s.targetName(k, x.mac), "Провајдер, "), Width: wide, Right: true, Mono: true})
 	}
 	if all {
 		cols = append(cols, report.Column{Head: "Највиши пинг", Width: 14, Right: true, Mono: true})
@@ -283,7 +292,7 @@ func (s *Server) part(x *extract) (*report.Part, error) {
 		if err != nil {
 			return nil, err
 		}
-		row := []string{fmt.Sprintf("%d.", i+1), time.Unix(g.a, 0).Format(day + " 15:04"), duration(g.b - g.a)}
+		row := []string{fmt.Sprintf("%d.", i+1), time.Unix(g.a, 0).Format(began), duration(g.b - g.a)}
 		if many {
 			row = append(row, d.id)
 		}
@@ -294,7 +303,18 @@ func (s *Server) part(x *extract) (*report.Part, error) {
 		for _, y := range sums {
 			sent = max(sent, y.Sent)
 		}
-		row = append(row, strconv.Itoa(sent))
+		traffic, err := s.loadOf(g, best)
+		if err != nil {
+			return nil, err
+		}
+		moved := "–"
+		if traffic.ok {
+			moved = fmt.Sprintf("%.0f / %.0f", traffic.down, traffic.up)
+		}
+		if traffic.full(best) {
+			busy, lossy[[2]int{len(loss.Rows), len(row) + 1}] = true, true
+		}
+		row = append(row, strconv.Itoa(sent), moved)
 		for j, k := range keys {
 			y, ok := sums[k]
 			if !ok {
@@ -329,9 +349,19 @@ func (s *Server) part(x *extract) (*report.Part, error) {
 		if slices.ContainsFunc(x.events, func(g group) bool { return g.place == placePing || g.place == placeFull }) {
 			title, slow = "Периоди са губитком или високим пингом", ", или је пинг остао далеко изнад уобичајеног"
 		}
-		note = fmt.Sprintf("Наведено је време у ком је губитак%s био %.0f %% или више%s. Послато: број пингова ка сваком циљу.", where, minLoss, slow)
+		note = fmt.Sprintf("Наведено је време у ком је губитак%s био %.0f %% или више%s. Послато: број пингова ка сваком циљу. Саобраћај: највеће преузимање / слање неког уређаја док су се пакети губили.", where, minLoss, slow)
+		if busy {
+			note += fmt.Sprintf(" Подебљан саобраћај: веза је била пуна (бар %.0f %% најбољег Speedtest-а), а тада су део губитка и виши пинг уобичајени.", 100*fullLine)
+		}
 	}
 	r.Sections = append(r.Sections, report.Section{Title: title, Table: loss, Note: note, Empty: fmt.Sprintf("У овом периоду није било губитка%s од %.0f %% или више.", where, minLoss)})
+	byLoad, err := s.lossByLoad(x, best)
+	if err != nil {
+		return nil, err
+	}
+	if byLoad != nil {
+		r.Sections = append(r.Sections, loadTable(byLoad, best))
+	}
 	if len(traces) > 0 {
 		r.Sections = append(r.Sections, report.Section{Title: "Путања пакета", Traces: traces})
 	}

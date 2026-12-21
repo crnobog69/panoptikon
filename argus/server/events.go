@@ -103,12 +103,24 @@ func judge(rows map[string]*sum, known func(key string) bool) (v verdict) {
 	switch {
 	case known(wire.KeyRouter) && bad(router) && router.loss() >= 0.4*v.loss:
 		v.place, v.loss = placeLAN, max(v.loss, router.loss())
-	case len(lossy) >= 2, len(lossy) == 1 && (behind == 1 || known(wire.KeyISP) && bad(isp)):
+	case len(lossy) >= 2, len(lossy) == 1 && (behind == 1 || known(wire.KeyISP) && bad(isp) || !alone(rows, lossy[0], known)):
 		v.place, v.down = placeISP, dead == behind
 	case len(lossy) == 1:
 		v.place, v.loss = placeOne+lossy[0], rows[lossy[0]].loss()
 	}
 	return v
+}
+
+// alone tells whether the trouble is with this target only. When all the others together lose
+// 0.4 of what it does or more, it is somewhere before them, even if none of them alone lost much.
+func alone(rows map[string]*sum, key string, known func(key string) bool) bool {
+	var rest sum
+	for k, x := range rows {
+		if k != key && k != wire.KeyRouter && known(k) {
+			rest.Sent, rest.Lost = rest.Sent+x.Sent, rest.Lost+x.Lost
+		}
+	}
+	return rest.Sent == 0 || rows[key] == nil || rest.loss() < 0.4*rows[key].loss()
 }
 
 // next takes one batch. busy means a speed test was filling the line, which says nothing
@@ -272,6 +284,9 @@ func (s *store) measure(e *event) {
 		return
 	}
 	if e.place != placePing && e.place != placeFull {
+		if key, one := strings.CutPrefix(e.place, placeOne); one && !alone(rows, key, answered) {
+			e.place = placeISP
+		}
 		return // the loss was real in its minute; keep the place found then
 	}
 	// Was the line busy with an upload at that moment? Any machine behind the same router

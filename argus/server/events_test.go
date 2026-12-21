@@ -63,6 +63,7 @@ func TestEvents(t *testing.T) {
 		{name: "cable to the router", slots: 6, f: lose(1, 0, 1, 2, 3), place: placeLAN, loss: 10, wantSeconds: 60},
 		{name: "no internet", slots: 12, f: lose(10, 1, 2, 3), place: placeISP, down: true, loss: 100, wantSeconds: 120},
 		{name: "one target", slots: 6, f: lose(2, 3), place: placeOne + "146.66.155.66", loss: 20, wantSeconds: 60},
+		{name: "a little from every target", slots: 4, f: func(i int, b *wire.Batch) { b.Rows[[]int{3, 2, 1, 3}[i]].Lost = 1 }, place: placeISP, loss: 3.75, wantSeconds: 40},
 		{name: "the provider's own address only", slots: 6, f: lose(5, 1), noEvent: true},
 		{name: "a single lost packet", slots: 1, f: lose(1, 2), noEvent: true},
 		{name: "high ping", slots: 6, f: func(_ int, b *wire.Batch) {
