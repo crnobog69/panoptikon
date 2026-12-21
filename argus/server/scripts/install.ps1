@@ -6,7 +6,9 @@
   try {
     Write-Host 'Преузимам Iris…'
     Invoke-WebRequest -UseBasicParsing 'http://{{server}}/iris/iris-setup.exe' -OutFile $setup
-    if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne '{{sha256}}') { throw 'Преузета датотека није исправна. Покушај поново.' }
+    # not Get-FileHash: started from PowerShell 7, the old PowerShell may not find it
+    $sum = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($setup))) -replace '-'
+    if ($sum -ne '{{sha256}}') { throw 'Преузета датотека није исправна. Покушај поново.' }
     Write-Host 'Инсталирам…'
     $p = Start-Process $setup -ArgumentList '/quiet' -PassThru
     $null = $p.Handle # without this the exit code gets lost
