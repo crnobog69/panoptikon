@@ -223,7 +223,7 @@ async function refresh(first) {
   const mine = ++ticket, p = current;
   try {
     if (first && !state.now) state = await api('state'); // pages ask it which devices there are
-    const [s, d] = await Promise.all([api('state'), first || !p.form ? p.load() : data]);
+    const [s, d] = await Promise.all([api('state'), first || !p.form || !data ? p.load() : data]); // no data yet: this one overtook the first
     if (mine !== ticket) return;
     [state, data, down] = [s, d, ''];
   } catch (e) {

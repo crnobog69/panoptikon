@@ -344,12 +344,19 @@ const add = {
   do: {
     make: (b) => act(b, async () => {
       code = await api('enroll', { Name: document.getElementById('nz').value });
-      document.getElementById('cmd').innerHTML = html`<code class="cmd" id="kom">${code.command}</code><button type="button" class="btn" data-do="copy" data-from="kom">Копирај</button>`.s;
+      add.command();
       add.wait();
     }),
     accept: (b) => act(b, async () => { await api('enroll/confirm', { Code: code.code, OK: true }); clearInterval(watching); await reload(); document.getElementById('ok').innerHTML = html`<p role="status">Додат. Први подаци стижу за неколико секунди.</p><a class="btn" href="/">Почетна</a>`.s; }),
     deny: (b) => act(b, async () => { await api('enroll/confirm', { Code: code.code, OK: false }); clearInterval(watching); go('/dodaj', true); }),
-    system: (b) => { for (const x of b.parentNode.children) x.setAttribute('aria-pressed', x === b); const a = document.getElementById('file'); a.href = `/iris/${b.dataset.file}`; document.getElementById('fname').textContent = b.dataset.file; },
+    system: (b) => { for (const x of b.parentNode.children) x.setAttribute('aria-pressed', x === b); add.command(); },
+  },
+  // one line that downloads, installs and connects; the manual way stays below it
+  command() {
+    const sys = document.querySelector('#body [data-system][aria-pressed="true"]').dataset, box = document.getElementById('cmd');
+    box.innerHTML = !code ? html`<p class="label">Прво упиши назив.</p>`.s : html`<div class="row"><code class="cmd" id="kom">${code.install[sys.system]}</code><button type="button" class="btn" data-do="copy" data-from="kom">Копирај</button></div>
+<p class="label">Покрени је у терминалу новог уређаја. Сама преузима, инсталира и повезује Iris.</p>
+<details class="hand"><summary>Ручно</summary><div class="stack stack--sm"><div class="row"><a class="btn" href="/iris/${sys.file}" download>Преузми</a><span class="label measured">${sys.file}</span></div><div class="row"><code class="cmd" id="rucno">${code.command}</code><button type="button" class="btn" data-do="copy" data-from="rucno">Копирај</button></div></div></details>`.s;
   },
   wait() {
     const box = () => document.getElementById('ok');
@@ -367,9 +374,9 @@ const add = {
 <section class="panel" aria-label="Кораци" data-says><ol class="steps">
 ${step('Tailscale', html`<p>Обавезан, укључен на новом уређају.</p>`)}
 ${step('Argus сервер', state.server ? html`<code class="cmd" id="adr">${state.server}</code><button type="button" class="btn" data-do="copy" data-from="adr">Копирај</button>` : html`<p class="bad">Tailscale није укључен на рачунару где ради Argus.</p>`)}
-${step('Iris', html`<div class="seg" role="group" aria-label="Систем">${[['iris-setup.exe', 'Windows'], ['iris-linux.tar.gz', 'Linux']].map(([f, n], i) => html`<button type="button" data-do="system" data-file="${f}" aria-pressed="${!i}">${n}</button>`)}</div><a class="btn" id="file" href="/iris/iris-setup.exe" download>Преузми</a><span class="label measured" id="fname">iris-setup.exe</span>`)}
+${step('Систем', html`<div class="seg" role="group" aria-label="Систем">${[['windows', 'iris-setup.exe', 'Windows'], ['linux', 'iris-linux.tar.gz', 'Linux']].map(([s, f, n], i) => html`<button type="button" data-do="system" data-system="${s}" data-file="${f}" aria-pressed="${!i}">${n}</button>`)}</div>`)}
 ${step(html`<label for="nz">Назив</label>`, html`<input class="input" id="nz" name="device-name" type="text" autocomplete="off"><button type="button" class="btn btn--primary" data-do="make"${state.server ? '' : html` disabled`}>Направи команду</button>`)}
-${step('Команда', html`<div class="row" id="cmd"><p class="label">Покрени је у терминалу новог уређаја.</p></div>`)}
+${step('Команда', html`<div class="stack stack--sm" id="cmd"><p class="label">Прво упиши назив.</p></div>`)}
 ${step('Потврда', html`<div class="row" id="ok"><p class="label">Нови уређај се потврђује овде.</p></div>`)}
 </ol>${said()}</section>`,
 };

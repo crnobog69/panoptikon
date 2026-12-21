@@ -94,6 +94,8 @@ func (s *Server) handler() http.Handler {
 		m.HandleFunc(path, api(f))
 	}
 	m.HandleFunc("GET /iris/{name}", s.irisFile)
+	m.HandleFunc("GET /iris/windows/{code}", s.installScript(installWindows, "iris-setup.exe", `Write-Host '{{text}}' -ForegroundColor Red`))
+	m.HandleFunc("GET /iris/linux/{code}", s.installScript(installLinux, "iris-linux.tar.gz", `echo '{{text}}' >&2; exit 1`))
 	m.HandleFunc("POST /api/iris/connect", s.irisConnect)
 	m.HandleFunc("POST /api/iris/report", s.irisReport)
 	s.exportRoutes(m)

@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"panoptikon/shared/wire"
 )
 
 func (s *Server) apiConfig(*http.Request) (any, error) {
@@ -159,7 +157,7 @@ func (s *Server) apiEnroll(r *http.Request) (any, error) {
 	if p.Name == "" {
 		return nil, errors.New("упиши назив")
 	}
-	addr := tailscale()
+	addr := s.address(false)
 	if addr == "" {
 		return nil, errors.New("Tailscale није укључен на рачунару где ради Argus")
 	}
@@ -167,10 +165,7 @@ func (s *Server) apiEnroll(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.opt.Port != wire.Port {
-		addr += ":" + strconv.Itoa(s.opt.Port)
-	}
-	return M{"code": code, "command": "iris connect " + code + "-" + addr}, nil
+	return M{"code": code, "command": "iris connect " + code + "-" + addr, "install": s.installCommands(code)}, nil
 }
 
 func (s *Server) apiEnrollState(r *http.Request) (any, error) {
