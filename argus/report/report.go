@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
+	"time"
 
 	"codeberg.org/go-pdf/fpdf"
 )
@@ -82,6 +83,9 @@ func Write(r Report) ([]byte, error) {
 	f.AddUTF8FontFromBytes("mono", "", mono)
 	f.SetTitle("Извештај "+r.Number, true)
 	f.SetCreator("Argus", true)
+	made := time.Now().UTC()
+	f.SetCreationDate(made)
+	f.SetModificationDate(made)
 	f.SetMargins(margin, 14, margin)
 	f.SetCellMargin(0)
 	f.SetAutoPageBreak(true, bottom)
@@ -119,7 +123,18 @@ func Write(r Report) ([]byte, error) {
 	if err := f.Output(&out); err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	return zoned(out.Bytes(), made), nil
+}
+
+// zoned marks the times in the document's properties as UTC. Without the mark every reader
+// takes them for its own zone. The space before the bracket gives its place to the mark, so
+// that the document's table of contents stays right.
+func zoned(b []byte, t time.Time) []byte {
+	at := "(D:" + t.Format("20060102150405")
+	for _, name := range []string{"/CreationDate", "/ModDate"} {
+		b = bytes.Replace(b, []byte(name+" "+at+")"), []byte(name+at+"Z)"), 1)
+	}
+	return b
 }
 
 // signHeight is the room the signature needs.

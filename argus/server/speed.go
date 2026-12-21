@@ -216,6 +216,9 @@ func (s *Server) speedSave(dev int64, asked bool, r wire.Speed) {
 	if r.Error != "" {
 		state = "fail"
 	}
+	if cleared(s.st.wiped(), r.T) {
+		return
+	}
 	if _, err := s.st.db.Exec(`INSERT INTO speed(dev,router,t,state,note,down,up,ping,ping_down,ping_up) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 		dev, router, r.T, state, r.Error, r.Down, r.Up, r.Ping, r.PingDown, r.PingUp); err != nil {
 		log.Printf("speed: %v", err)

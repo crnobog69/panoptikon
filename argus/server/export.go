@@ -1,8 +1,6 @@
 package server
 
 import (
-	"encoding/csv"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -372,31 +370,23 @@ func (s *Server) totalTables(x *extract, r *report.Part) error {
 		number("Просек, ms", 13), number("P95, ms", 11), number("P99, ms", 11), number("Највише, ms", 16), number("Jitter, ms", 12)}}
 	const stamp = day + " 15:04"
 	when := func(t int64) string { return time.Unix(t, 0).Format(stamp) }
-	type seen struct {
-		id              string
-		minutes, jumped map[int64]bool
-	}
-	var list []seen
 	var times []string
 	var from, to, jitter, spread int64
-	for _, d := range x.devs {
-		sums, err := s.st.totals(d.n, x.site.numbers(), x.from.Unix(), x.end())
-		if err != nil {
-			return err
-		}
-		var a, b int64
-		sent := 0 // one ping a second, so this is also how many seconds were measured
+	list, err := s.seen(x)
+	if err != nil {
+		return err
+	}
+	for _, d := range list {
 		for _, k := range x.keys {
-			y, ok := sums[k]
+			y, ok := d.sums[k]
 			if !ok {
 				continue
 			}
-			a, b, sent = earlier(a, y.From), max(b, y.To), max(sent, y.Sent)
 			row := []string{d.id, strings.TrimPrefix(s.targetName(k, x.mac), "Провајдер, "), grouped(y.Sent), grouped(y.Lost), share(y.loss()), "–", "–", "–", "–", "–"}
 			if y.Lost < y.Sent {
 				row[5], row[8] = decimal(y.Avg, 1), decimal(y.Max, 1)
 			}
-			if y.Spread.count() >= 100 { // below that the 99th of 100 means nothing
+			if y.Spread.count() >= leastSpread {
 				row[6], row[7] = decimal(min(y.Spread.under(0.95), y.Max), 1), decimal(min(y.Spread.under(0.99), y.Max), 1)
 				spread = earlier(spread, y.SFrom)
 			}
@@ -406,21 +396,12 @@ func (s *Server) totalTables(x *extract, r *report.Part) error {
 			}
 			all.Rows = append(all.Rows, row)
 		}
-		if sent == 0 {
-			continue
-		}
-		b = min(b, time.Now().Unix())
-		from, to = earlier(from, a), max(to, b)
-		line := duration(int64(sent))
+		from, to = earlier(from, d.from), max(to, d.to)
+		line := duration(int64(d.seconds))
 		if len(x.devs) > 1 {
-			line = fmt.Sprintf("%s: %s, од %s до %s", d.id, line, when(a), when(b))
+			line = fmt.Sprintf("%s: %s, од %s до %s", d.id, line, when(d.from), when(d.to))
 		}
 		times = append(times, line)
-		one := seen{id: d.id}
-		if one.minutes, one.jumped, err = s.st.jumps(d.n, x.site.numbers(), x.from.Unix(), x.end(), sums); err != nil {
-			return err
-		}
-		list = append(list, one)
 	}
 	if len(times) == 0 {
 		return nil
@@ -451,14 +432,14 @@ func (s *Server) totalTables(x *extract, r *report.Part) error {
 	alone := false
 	for i, d := range list {
 		near, shared, own := 0, 0, 0
-		for t, close := range d.jumped {
-			if close {
+		for t, j := range d.jumps {
+			if j.near {
 				near++
 			}
 			others, too := false, false
-			for j, o := range list {
-				if i != j && o.minutes[t] {
-					_, also := o.jumped[t]
+			for k, o := range list {
+				if _, on := o.highs[t]; i != k && on {
+					_, also := o.jumps[t]
 					others, too = true, too || also
 				}
 			}
@@ -471,7 +452,7 @@ func (s *Server) totalTables(x *extract, r *report.Part) error {
 				alone = true
 			}
 		}
-		row := []string{d.id, fmt.Sprintf("%s од %s", grouped(len(d.jumped)), grouped(len(d.minutes))), grouped(near)}
+		row := []string{d.id, fmt.Sprintf("%s од %s", grouped(len(d.jumps)), grouped(len(d.highs))), grouped(near)}
 		if len(list) > 1 {
 			row = append(row, grouped(shared), grouped(own))
 		}
@@ -482,6 +463,9 @@ func (s *Server) totalTables(x *extract, r *report.Part) error {
 		note += " Скокови из времена када је мерио само један уређај нису поређени."
 	}
 	r.Sections = append(r.Sections, report.Section{Title: "Скокови пинга", Table: jumps, Note: note})
+	if times, ok := jumpTimes(list); ok {
+		r.Sections = append(r.Sections, times)
+	}
 	return nil
 }
 
@@ -539,110 +523,4 @@ func (s *Server) speedTables(x *extract, r *report.Part) error {
 			report.Section{Title: "Пинг под оптерећењем", Table: load, Note: "Пинг ка Cloudflare док Speedtest пуни везу."})
 	}
 	return nil
-}
-
-const iso = "2006-01-02T15:04:05-07:00"
-
-var plain = map[string]string{wire.KeyRouter: "ruter", wire.KeyISP: "provajder"}
-
-func (s *Server) plainName(key string) string {
-	if n := plain[key]; n != "" {
-		return n
-	}
-	return slug(s.targetName(key, ""), key)
-}
-
-func (s *Server) writeCSV(list []*extract, w io.Writer) error {
-	c := csv.NewWriter(w)
-	defer c.Flush()
-	c.Write([]string{"vreme", "uredjaj", "lokacija", "cilj", "adresa", "poslato", "primljeno", "ping_ms"})
-	for _, x := range list {
-		if err := s.minutes(x, c); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *Server) minutes(x *extract, c *csv.Writer) error {
-	limit := 10_000_000
-	if x.wish.Preview {
-		limit = 40
-	}
-	ids := []int64{}
-	for _, d := range x.devs {
-		ids = append(ids, d.n)
-	}
-	rows, err := s.st.db.Query(`SELECT minute.t,dev,k.key,router,sent,lost,av FROM minute JOIN target k ON k.n=tgt WHERE dev IN `+in(ids)+` AND router IN `+in(x.site.numbers())+` AND t>=? AND t<? ORDER BY minute.t,dev,tgt LIMIT ?`, x.from.Unix(), x.end(), limit)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	routers := map[int64]routerInfo{}
-	for _, r := range x.site.Routers {
-		routers[r.N] = r
-	}
-	for rows.Next() {
-		var t, dev, router int64
-		var key string
-		var sent, lost int
-		var avg float64
-		if err := rows.Scan(&t, &dev, &key, &router, &sent, &lost, &avg); err != nil {
-			return err
-		}
-		ping := ""
-		if lost < sent {
-			ping = strconv.FormatFloat(avg, 'f', 1, 64)
-		}
-		c.Write([]string{time.Unix(t, 0).Format(iso), x.names[dev], x.site.ID, s.plainName(key), s.addrOf(key, routers[router]), strconv.Itoa(sent), strconv.Itoa(sent - lost), ping})
-	}
-	return rows.Err()
-}
-
-func (s *Server) writeJSON(list []*extract, w io.Writer) error {
-	var out any
-	places := []M{}
-	for _, x := range list {
-		one, err := s.eventsOf(x)
-		if err != nil {
-			return err
-		}
-		places = append(places, one)
-		out = one
-	}
-	if list[0].wish.Location == everywhere {
-		out = M{"locations": places}
-	}
-	e := json.NewEncoder(w)
-	e.SetEscapeHTML(false)
-	e.SetIndent("", "  ")
-	return e.Encode(out)
-}
-
-func (s *Server) eventsOf(x *extract) (M, error) {
-	n := x.site.newest()
-	events := []M{}
-	for _, g := range x.events {
-		loss := M{}
-		for _, d := range x.devs {
-			if !slices.Contains(g.devs, d.n) {
-				continue
-			}
-			sums, err := s.st.sums(d.n, []int64{g.router}, g.a, g.b)
-			if err != nil {
-				return nil, err
-			}
-			one := M{}
-			for _, k := range x.keys {
-				if y, ok := sums[k]; ok {
-					one[s.plainName(k)] = round2(y.loss())
-				}
-			}
-			loss[d.id] = one
-		}
-		place, _, _ := strings.Cut(g.place, ":")
-		events = append(events, M{"start": time.Unix(g.a, 0).Format(iso), "end": time.Unix(g.b, 0).Format(iso), "place": map[string]string{placeLAN: "device_to_router", placeISP: "isp", "one": "single_target", placeFull: "upload_full", placePing: "high_ping"}[place],
-			"no_internet": g.down, "max_ping_ms": round2(g.peak), "loss_percent": loss})
-	}
-	return M{"location": x.site.ID, "isp": s.ispName(x.mac), "asn": n.ASN, "from": x.from.Format(iso), "to": time.Unix(min(x.end(), time.Now().Unix()), 0).Format(iso), "events": events}, nil
 }

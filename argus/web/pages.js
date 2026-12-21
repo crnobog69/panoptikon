@@ -178,7 +178,8 @@ ${!d.rx && !d.tx ? empty('Нема мерења', `${nameOf(dev(d.dev))} нем�
 // ---------- export ----------
 const field = (id, label, control) => html`<div class="field"><label for="${id}">${label}</label>${control}</div>`;
 const option = (v, t, on) => html`<option value="${v}"${v === on ? html` selected` : ''}>${t}</option>`;
-let pdfURL = '', pdfTimer = 0;
+let pdfURL = '', pdfTimer = 0, pdfTurn = 0;
+const kept = {}; // what was typed into the form, so that another format does not lose it
 const exportForm = (root) => { const f = root.querySelector('#ex').elements; return { from: f.from.value, to: f.to.value, location: f.location.value, where: f.where?.value || 'all', customer: f.customer?.value || '', number: f.number?.value || '', town: f.town?.value || '', signed: f.signed?.value || '', sign: !!f.sign?.checked, mtr: !!f.mtr?.checked, speedtest: !!f.speedtest?.checked, now: true }; };
 async function exportFile(kind, body) {
   const r = await fetch(`/api/export/${kind}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -189,31 +190,39 @@ const kind = () => (['csv', 'json'].includes(q('vrsta')) ? q('vrsta') : 'pdf');
 async function preview() {
   const root = document.getElementById('body'), box = root?.querySelector('#prev');
   if (!box) return;
-  const k = kind();
+  const k = kind(), turn = ++pdfTurn;
   try {
     const { blob, name } = await exportFile(k, { ...exportForm(root), preview: true });
-    if (!box.isConnected || k !== kind()) return;
+    if (!box.isConnected || turn !== pdfTurn) return; // a newer one is on its way
     if (k === 'pdf') {
       URL.revokeObjectURL(pdfURL);
       pdfURL = URL.createObjectURL(blob);
       box.innerHTML = matchMedia('(max-width: 60rem)').matches ? html`<section class="panel"><a class="btn" href="${pdfURL}" target="_blank">Отвори извештај</a></section>`.s : html`<iframe class="pdf" src="${pdfURL}#toolbar=0&view=FitH" title="Извештај, преглед"></iframe>`.s;
     } else box.innerHTML = html`<section class="panel"><div class="head"><h2>${name}</h2></div><pre class="log" tabindex="0" aria-label="Почетак датотеке">${await blob.text()}</pre></section>`.s;
-  } catch (e) { box.innerHTML = html`<section class="panel panel--bad"><div class="row">${errIcon()}<p>${sentence(e.message)}</p></div></section>`.s; }
+  } catch (e) { if (turn === pdfTurn) box.innerHTML = html`<section class="panel panel--bad"><div class="row">${errIcon()}<p>${sentence(e.message)}</p></div></section>`.s; }
 }
 const here = () => dev(state.devices[0]?.id).loc;
 const townOf = (a, id) => a.places[id]?.town || state.locations.find((l) => l.id === id && l.known)?.name || '';
+function ofPlace(f, a) { // both belong to the place; with all of them every number comes from the account
+  if (!f.number) return;
+  const id = f.location.value, all = id === '*';
+  f.number.value = all ? '' : kept.number ?? (a.places[id]?.number || '');
+  f.number.disabled = all; f.number.placeholder = all ? 'из Налога' : '';
+  f.town.value = kept.town ?? townOf(a, all ? here() : id);
+}
 const exporting = {
   title: 'Извоз', form: true,
-  load: () => api('config'),
-  ready: preview,
+  load() { if (!document.getElementById('ex')) for (const k of Object.keys(kept)) delete kept[k]; return api('config'); }, // a new visit starts clean
+  ready(root, { account: a }) {
+    const f = root.querySelector('#ex').elements;
+    for (const [k, v] of Object.entries(kept)) if (f[k]) f[k][f[k].type === 'checkbox' ? 'checked' : 'value'] = v;
+    ofPlace(f, a);
+    preview();
+  },
   input(el, { account: a }) {
-    const f = el.form?.elements;
-    if (el.name === 'location' && f.number) { // both belong to the place; with all of them every number comes from the account
-      const all = el.value === '*';
-      f.number.value = all ? '' : a.places[el.value]?.number || '';
-      f.number.disabled = all; f.number.placeholder = all ? 'из Налога' : '';
-      f.town.value = townOf(a, all ? here() : el.value);
-    }
+    if (!el.form) return;
+    kept[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.name === 'location') { delete kept.number; delete kept.town; ofPlace(el.form.elements, a); }
     clearTimeout(pdfTimer); pdfTimer = setTimeout(preview, 600); },
   do: {
     get: (b) => act(b, async () => {
@@ -231,11 +240,11 @@ const exporting = {
 ${field('od', 'Од', html`<input class="input" id="od" name="from" type="date" value="${q('od', isoDay(week))}">`)}
 ${field('do', 'До', html`<input class="input" id="do" name="to" type="date" value="${q('do', isoDay(today))}">`)}
 ${field('lo', 'Локација', html`<select class="input" id="lo" name="location">${places.length > 1 && option('*', 'Све локације')}${places.map((l) => option(l.id, l.name, loc))}</select>`)}
-${k !== 'csv' && field('me', 'Губитак', html`<select class="input" id="me" name="where">${option('isp', 'Код провајдера')}${option('all', 'Сва места')}</select>`)}
+${field('me', 'Губитак', html`<select class="input" id="me" name="where">${option('isp', 'Код провајдера')}${option('all', 'Сва места')}</select>`)}
+${field('mt', 'Путања пакета', html`<input class="check" id="mt" name="mtr" type="checkbox" checked>`)}${field('sp', 'Speedtest', html`<input class="check" id="sp" name="speedtest" type="checkbox" checked>`)}
 ${k === 'pdf' && html`${field('kr', 'Корисник', html`<input class="input" id="kr" name="customer" type="text" value="${a.name}">`)}${field('bk', 'Кориснички број', html`<input class="input measured" id="bk" name="number" type="text" value="${a.places[loc]?.number || ''}">`)}
 ${field('mp', 'Место потписа', html`<input class="input" id="mp" name="town" type="text" value="${townOf(a, loc)}">`)}${field('dp', 'Датум потписа', html`<input class="input" id="dp" name="signed" type="date" value="${isoDay(today)}">`)}
-${field('po', 'Потпис', a.signature ? html`<input class="check" id="po" name="sign" type="checkbox" checked>` : html`<a class="btn" id="po" href="/podesavanja/nalog">Додај потпис</a>`)}
-${field('mt', 'Путања пакета', html`<input class="check" id="mt" name="mtr" type="checkbox" checked>`)}${field('sp', 'Speedtest', html`<input class="check" id="sp" name="speedtest" type="checkbox" checked>`)}`}
+${field('po', 'Потпис', a.signature ? html`<input class="check" id="po" name="sign" type="checkbox" checked>` : html`<a class="btn" id="po" href="/podesavanja/nalog">Додај потпис</a>`)}`}
 </form></section><div class="stack" id="prev"><p class="label" role="status">Правим преглед…</p></div></div>`;
   },
 };
@@ -456,6 +465,40 @@ ${field('ui', 'Ажурирај сам', html`<input class="check" id="ui" name=
   },
 };
 
+// ---------- clearing what was measured; devices, places and settings stay ----------
+const chosen = () => {
+  if (val('what').value !== 'span') return { From: 0, To: 0 };
+  const [From, To] = ['from', 'to'].map((n) => (val(n).value ? Math.floor(new Date(val(n).value).getTime() / 1000) : NaN));
+  if (!(From >= 0 && To >= 0)) throw new Error('Изабери почетак и крај.');
+  return { From, To };
+};
+const clearing = {
+  title: 'Мерења', form: true, load: async () => ({ d: await api('data', { From: 0, To: 0 }) }),
+  async input() {
+    const box = document.getElementById('found');
+    document.getElementById('span').hidden = val('what').value !== 'span';
+    clearing.calm();
+    try { box.innerHTML = clearing.found(await api('data', chosen())).s; } catch (e) { box.innerHTML = html`<p class="label">${e.message}</p>`.s; }
+    label(box);
+  },
+  calm() { const b = document.querySelector('#body [data-do="wipe"]'); delete b.dataset.sure; b.textContent = 'Обриши'; },
+  do: {
+    wipe: async (b) => {
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Обриши заувек?'; setTimeout(() => { if (b.dataset.sure) clearing.calm(); }, 5000); return; }
+      const done = await act(b, () => api('data/wipe', chosen()), 'Обрисано');
+      clearing.calm();
+      if (done) { await reload(); clearing.input(); }
+    },
+  },
+  found: (d) => (d.first || d.events || d.speeds ? table('', [['Подаци', 50], ['Вредност', 50]], [['Прво мерење', d.first ? when(d.first) : '–'], ['Последње', d.first ? when(d.last) : '–'], ['Догађаја', d.events], ['Speedtest-ова', d.speeds], ['Величина целе базе', `${num(d.size / 1048576, 1)} MB`]].map(([k, v]) => html`<tr><th scope="row">${k}</th><td class="measured">${v}</td></tr>`)) : html`<p>Нема мерења.</p>`),
+  view: ({ d }) => html`${top1('Мерења', '', html`<button type="button" class="btn" data-do="wipe">Обриши</button>`)}
+<div class="cells"><section class="panel"><h2>Шта се брише</h2>
+${field('wh', 'Мерења', html`<select class="input" id="wh" name="what">${option('all', 'Сва')}${option('span', 'Само из периода')}</select>`)}
+<div id="span" class="stack stack--sm" hidden>${field('wf', 'Од', html`<input class="input" id="wf" name="from" type="datetime-local">`)}${field('wt', 'До', html`<input class="input" id="wt" name="to" type="datetime-local">`)}</div>
+<p class="label">Брише пинг, губитак, догађаје, Speedtest и саобраћај свих уређаја. Уређаји, локације, подешавања, налог и потпис остају. Обрисано не може да се врати.</p></section>
+<section class="panel"><h2>Обухваћено</h2><div id="found">${clearing.found(d)}</div></section></div>`,
+};
+
 let cfgOld = '';
 const configFile = {
   title: 'config.json', form: true,
@@ -531,8 +574,8 @@ const about = {
 <p><a href="https://github.com/crnobog69/panoptikon" target="_blank" rel="noopener">Изворни код на GitHub-у</a></p></section></div>`,
 };
 
-export const settings = [['/podesavanja/nalog', 'Налог'], ['/podesavanja/uredjaji', 'Уређаји'], ['/podesavanja/lokacije', 'Локације'], ['/podesavanja/ciljevi', 'Циљеви'], ['/podesavanja/obavestenja', 'Обавештења'], ['/podesavanja/speedtest', 'Speedtest'], ['/podesavanja/gamemode', 'Gamemode'], ['/podesavanja/azuriranje', 'Ажурирање'], ['/podesavanja/config', 'config.json']];
+export const settings = [['/podesavanja/nalog', 'Налог'], ['/podesavanja/uredjaji', 'Уређаји'], ['/podesavanja/lokacije', 'Локације'], ['/podesavanja/ciljevi', 'Циљеви'], ['/podesavanja/obavestenja', 'Обавештења'], ['/podesavanja/speedtest', 'Speedtest'], ['/podesavanja/gamemode', 'Gamemode'], ['/podesavanja/merenja', 'Мерења'], ['/podesavanja/azuriranje', 'Ажурирање'], ['/podesavanja/config', 'config.json']];
 export const pages = {
   '/': home, '/ping': ping, '/dogadjaji': events, '/speedtest': speedtest, '/saobracaj': traffic, '/izvoz': exporting, '/dodaj': add, '/o-panoptikonu': about,
-  '/podesavanja/nalog': account, '/podesavanja/uredjaji': devices, '/podesavanja/lokacije': places, '/podesavanja/ciljevi': targets, '/podesavanja/obavestenja': alerts, '/podesavanja/speedtest': schedule, '/podesavanja/gamemode': gamemode, '/podesavanja/azuriranje': updates, '/podesavanja/config': configFile,
+  '/podesavanja/nalog': account, '/podesavanja/uredjaji': devices, '/podesavanja/lokacije': places, '/podesavanja/ciljevi': targets, '/podesavanja/obavestenja': alerts, '/podesavanja/speedtest': schedule, '/podesavanja/gamemode': gamemode, '/podesavanja/merenja': clearing, '/podesavanja/azuriranje': updates, '/podesavanja/config': configFile,
 };

@@ -220,6 +220,9 @@ func (s *Server) nameOf(id string) string {
 func (s *Server) take(dev int64, id string, b wire.Batch) {
 	s.in.Lock()
 	defer s.in.Unlock()
+	if cleared(s.st.wiped(), b.T) {
+		return
+	}
 	w := s.watch[dev]
 	if w == nil {
 		w = s.st.watcher(dev)
@@ -283,7 +286,7 @@ func (s *Server) offline() {
 }
 
 func (s *Server) trace(dev int64, t wire.Trace) {
-	if len(t.Text) > 16<<10 || len(t.Tool) > 20 {
+	if len(t.Text) > 16<<10 || len(t.Tool) > 20 || cleared(s.st.wiped(), t.T) {
 		return
 	}
 	router, err := s.st.router(t.Router)

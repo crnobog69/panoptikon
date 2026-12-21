@@ -141,10 +141,10 @@ func TestJumps(t *testing.T) {
 	if len(minutes) != 4 || len(jumped) != 2 {
 		t.Fatalf("%d minutes, jumps %v", len(minutes), jumped)
 	}
-	if near, ok := jumped[start+60]; !ok || near {
+	if j, ok := jumped[start+60]; !ok || j.near || j.high != 120 || j.router != 1 {
 		t.Error("the jump behind the router")
 	}
-	if !jumped[start+120] {
+	if j := jumped[start+120]; !j.near || j.router != 90 {
 		t.Error("the jump on the way to the router")
 	}
 }

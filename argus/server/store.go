@@ -389,18 +389,27 @@ func (s *store) totals(dev int64, routers []int64, from, to int64) (map[string]t
 	return out, rows.Err()
 }
 
+// leastSpread is how many pings P95 and P99 need: the 99th of fewer than a hundred means nothing.
+const leastSpread = 100
+
+// jump is the highest ping of a minute in which it jumped, and what it was to the router then.
+type jump struct {
+	high, router float64
+	near         bool // it jumped already on the way to the router
+}
+
 const jumpBy = 50 // ms over the average; what a player notices
 
 // jumps are the minutes in which one device saw the ping to something on the internet jump, and
-// whether it jumped already on the way to the router. minutes are all it measured.
-func (s *store) jumps(dev int64, routers []int64, from, to int64, sums map[string]total) (minutes map[int64]bool, jumped map[int64]bool, err error) {
+// whether it jumped already on the way to the router. highs are the highest pings of all the minutes.
+func (s *store) jumps(dev int64, routers []int64, from, to int64, sums map[string]total) (highs map[int64]float64, jumped map[int64]jump, err error) {
 	rows, err := s.db.Query(`SELECT k.key, t, mx`+measured("minute", routers), dev, from, to)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer rows.Close()
-	minutes, jumped = map[int64]bool{}, map[int64]bool{}
-	near := map[int64]bool{}
+	highs, jumped = map[int64]float64{}, map[int64]jump{}
+	near := map[int64]jump{}
 	for rows.Next() {
 		var k string
 		var t int64
@@ -411,16 +420,16 @@ func (s *store) jumps(dev int64, routers []int64, from, to int64, sums map[strin
 		over := high >= sums[k].Avg+jumpBy
 		switch {
 		case k == wire.KeyRouter:
-			near[t] = over
+			near[t] = jump{router: high, near: over}
 		case k != wire.KeyISP: // the provider's own address may answer late when it has more important work
-			minutes[t] = true
+			highs[t] = max(highs[t], high)
 			if over {
-				jumped[t] = false
+				jumped[t] = jump{high: max(jumped[t].high, high)}
 			}
 		}
 	}
-	for t := range jumped {
-		jumped[t] = near[t]
+	for t, j := range jumped {
+		jumped[t] = jump{high: j.high, router: near[t].router, near: near[t].near}
 	}
-	return minutes, jumped, rows.Err()
+	return highs, jumped, rows.Err()
 }

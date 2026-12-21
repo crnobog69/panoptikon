@@ -259,7 +259,7 @@ export function set(values) {
   const q = params();
   for (const [k, v] of Object.entries(values)) q.set(k, v);
   history.replaceState(null, '', `${location.pathname}?${q}`);
-  return refresh(true);
+  return reload(true);
 }
 
 // ---------- acting ----------

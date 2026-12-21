@@ -92,6 +92,8 @@ func (s *Server) handler() http.Handler {
 		"POST /api/gotify/test":    s.apiTest,
 		"POST /api/update":         s.apiUpdate,
 		"POST /api/signature":      s.apiSignature,
+		"POST /api/data":           s.apiData,
+		"POST /api/data/wipe":      s.apiWipe,
 	} {
 		m.HandleFunc(path, api(f))
 	}
