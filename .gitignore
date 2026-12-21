@@ -1,0 +1,15 @@
+# the web design (mockups) stays on this computer
+/design/
+
+# builds and local data
+/dist/
+/data/
+/.tmp/
+*.exe
+*.syso
+*.db
+*.db-shm
+*.db-wal
+gotify.token
+github.token
+.claude/

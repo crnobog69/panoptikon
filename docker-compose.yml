@@ -1,0 +1,17 @@
+# Argus. Све што памти је у обичној фасцикли data поред ове датотеке. Пре првог покретања: mkdir data
+services:
+  argus:
+    image: ghcr.io/crnobog69/argus:latest
+    container_name: argus
+    restart: unless-stopped
+    network_mode: host # Argus мери мрежу самог рачунара
+    user: "1000:1000" # власник фасцикле data
+    environment:
+      TZ: Europe/Belgrade
+      ARGUS_PORT: "7373"
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+    labels:
+      com.centurylinklabs.watchtower.enable: "false" # Argus се ажурира сам
