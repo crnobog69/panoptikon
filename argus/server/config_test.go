@@ -33,11 +33,11 @@ func TestConfigErrorsNameTheLine(t *testing.T) {
 		{`"every_hours": 3`, `"every_hours": 0`, "Ред 12: every_hours мора бити од 1 до 168"},
 		{`"start_at": "00:00"`, `"start_at": "25:00"`, "Ред 12: start_at мора бити време, на пример 07:30"},
 		{`"priority": 10`, `"priority": 11`, "Ред 23: priority мора бити од 0 до 10"},
-		{`"iris_auto": true`, `"iris_atuo": true`, "Ред 32: непознато поље iris_atuo"},
+		{`"iris_auto": true`, `"iris_atuo": true`, "Ред 34: непознато поље iris_atuo"},
 		{`"color": "blue"`, `"color": "plava"`, "Ред 3: color мора бити blue, amber, violet, pink, teal"},
 		{`"ping": "1.1.1.1"`, `"ping": "one.one"`, "Ред 7: ping мора бити IPv4 адреса"},
 		{`"locations": {},`, `"locations": {}`, "Ред 6: недостаје зарез или }"},
-		{`"iris_auto": true`, `"iris_auto": true,`, "Ред 33: вишак зареза испред }"},
+		{`"iris_auto": true`, `"iris_auto": true,`, "Ред 35: вишак зареза испред }"},
 		{`"gotify.token"`, `"../gotify.token"`, "Ред 20: gotify_token_file мора бити само назив датотеке"},
 		{`"per_device": {}`, `"per_device": {"nekron": {}}`, "Ред 13: уређај nekron није у devices"},
 	} {

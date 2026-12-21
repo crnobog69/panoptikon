@@ -26,6 +26,7 @@ type job struct {
 	router  int64
 	started time.Time
 	sent    bool // Iris has been told
+	asked   bool // somebody pressed the button, it did not come by itself
 	live    wire.Live
 }
 
@@ -82,19 +83,20 @@ func (s *Server) plan(now time.Time) {
 			s.st.db.Exec(`INSERT INTO speed(dev,router,t,state,note) VALUES(?,?,?,'skip','gamemode')`, info.n, info.router, last.Unix())
 			continue
 		}
-		s.enqueue(info)
+		s.enqueue(info, false)
 	}
 }
 
-func (s *Server) enqueue(d deviceInfo) bool {
+func (s *Server) enqueue(d deviceInfo, asked bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, j := range s.jobs {
 		if j.dev == d.n {
+			j.asked = j.asked || asked
 			return false
 		}
 	}
-	s.jobs = append(s.jobs, &job{dev: d.n, id: d.id, router: d.router, ticket: rand.Text()})
+	s.jobs = append(s.jobs, &job{dev: d.n, id: d.id, router: d.router, ticket: rand.Text(), asked: asked})
 	return true
 }
 
@@ -106,7 +108,7 @@ func (s *Server) turn(now time.Time) {
 	keep := s.jobs[:0]
 	for _, j := range s.jobs {
 		if !j.started.IsZero() && now.Sub(j.started) > speedAnswer {
-			go s.speedDone(j.dev, wire.Speed{ID: j.ticket, T: j.started.Unix(), Error: "Iris није послао резултат"})
+			go s.speedSave(j.dev, j.asked, wire.Speed{ID: j.ticket, T: j.started.Unix(), Error: "Iris није послао резултат"})
 			s.busy(j.router, j.started, now)
 			continue
 		}
@@ -188,13 +190,20 @@ func (s *Server) speedDone(dev int64, r wire.Speed) {
 			break
 		}
 	}
+	asked := false
 	if j != nil {
+		asked = j.asked
 		s.busy(j.router, j.started, time.Now())
 	}
 	s.mu.Unlock()
 	if j == nil && r.Error == "" {
 		return // an answer nobody waits for any more
 	}
+	s.speedSave(dev, asked, r)
+}
+
+// speedSave writes the result down and tells the user.
+func (s *Server) speedSave(dev int64, asked bool, r wire.Speed) {
 	var router int64
 	var id string
 	s.st.db.QueryRow(`SELECT router,id FROM device WHERE n=?`, dev).Scan(&router, &id)
@@ -211,7 +220,24 @@ func (s *Server) speedDone(dev int64, r wire.Speed) {
 		dev, router, r.T, state, r.Error, r.Down, r.Up, r.Ping, r.PingDown, r.PingUp); err != nil {
 		log.Printf("speed: %v", err)
 	}
-	if state == "fail" {
+	switch {
+	case state == "fail" && asked:
+		s.alerts.tell(msgSpeed, "Speedtest није успео", fmt.Sprintf("%s: %s", s.nameOf(id), r.Error))
+	case state == "fail":
 		s.alerts.send(msgSpeed, "Speedtest није успео", fmt.Sprintf("%s: %s", s.nameOf(id), r.Error))
+	default:
+		kind := msgPlanned
+		if asked {
+			kind = msgAsked
+		}
+		s.alerts.tell(kind, "Speedtest, "+s.nameOf(id), fmt.Sprintf("Преузимање %s Mbit/s\nСлање %s Mbit/s\nПинг %s ms", brief(r.Down), brief(r.Up), brief(r.Ping)))
 	}
+}
+
+// brief is a number as the page writes it: a decimal only when it is small.
+func brief(f float64) string {
+	if f >= 10 {
+		return decimal(f, 0)
+	}
+	return decimal(f, 1)
 }

@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// alerter sends messages to Gotify, not more often than the config allows for each kind.
+// alerter sends messages to Gotify.
 type alerter struct {
 	dir  string
 	cfg  func() *Config
@@ -37,19 +37,27 @@ func (a *alerter) ready() bool { return a.cfg().Alerts.URL != "" && a.token() !=
 
 func (a *alerter) problem() string { a.mu.Lock(); defer a.mu.Unlock(); return a.fail }
 
+// send is for things that may repeat all the time.
 func (a *alerter) send(kind, title, body string) {
 	c := a.cfg().Alerts
-	m := c.Messages[kind]
-	if !m.Enabled || !a.ready() {
+	if !c.Messages[kind].Enabled || !a.ready() {
 		return
 	}
 	a.mu.Lock()
-	wait := time.Since(a.sent[kind]) < c.Cooldown && kind != msgDevice
+	wait := time.Since(a.sent[kind]) < c.Cooldown
 	if !wait {
 		a.sent[kind] = time.Now()
 	}
 	a.mu.Unlock()
-	if wait {
+	if !wait {
+		a.tell(kind, title, body)
+	}
+}
+
+// tell is for answers to something the user did or planned: each of them arrives.
+func (a *alerter) tell(kind, title, body string) {
+	m := a.cfg().Alerts.Messages[kind]
+	if !m.Enabled || !a.ready() {
 		return
 	}
 	go func() {

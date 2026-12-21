@@ -93,7 +93,7 @@ func (s *Server) irisConnect(w http.ResponseWriter, r *http.Request) {
 			h, short(c.Host, 60), short(c.OS, 40), clientIP(r).String(), short(c.Version, 20), c.Code)
 		if n := int64(0); err == nil {
 			if n, _ = res.RowsAffected(); n == 1 {
-				s.alerts.send(msgDevice, "Нов уређај чека потврду", short(c.Host, 60)+", "+clientIP(r).String())
+				s.alerts.tell(msgDevice, "Нов уређај чека потврду", short(c.Host, 60)+", "+clientIP(r).String())
 			}
 		}
 		state = "waiting"

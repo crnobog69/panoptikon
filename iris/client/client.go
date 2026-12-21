@@ -109,8 +109,15 @@ func SaveControl(c Control) error { return save("control.json", c) }
 
 func LoadStatus() (s Status, ok bool) { return s, load("status.json", &s) == nil }
 
-// Fresh tells whether Iris is running right now.
-func (s Status) Fresh() bool { return time.Now().Unix()-s.Time < 20 }
+// Fresh tells whether Iris is running right now. It writes its status when it reports, which
+// is less often in Gamemode.
+func (s Status) Fresh() bool {
+	limit := 2 * sendNormal
+	if s.Gamemode {
+		limit = sendPlaying + sendNormal
+	}
+	return time.Since(time.Unix(s.Time, 0)) < limit
+}
 
 func System() string { return runtime.GOOS + "/" + runtime.GOARCH }
 

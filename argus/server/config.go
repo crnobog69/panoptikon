@@ -65,6 +65,8 @@ const (
 	msgDown    = "no_internet"
 	msgLoss    = "packet_loss"
 	msgDevice  = "new_device"
+	msgAsked   = "speedtest_manual"    // the result of a test somebody started
+	msgPlanned = "speedtest_scheduled" // the result of one that came by itself
 	msgSpeed   = "speedtest_failed"
 	msgOffline = "device_offline"
 )
@@ -97,6 +99,8 @@ func defaultConfig(host string) string {
       "no_internet": { "enabled": true, "priority": 10 },
       "packet_loss": { "enabled": true, "priority": 8, "above_percent": 2 },
       "new_device": { "enabled": true, "priority": 5 },
+      "speedtest_manual": { "enabled": true, "priority": 5 },
+      "speedtest_scheduled": { "enabled": true, "priority": 2 },
       "speedtest_failed": { "enabled": true, "priority": 3 },
       "device_offline": { "enabled": false, "priority": 2 }
     }
@@ -353,7 +357,7 @@ func readConfig(root *node) (*Config, error) {
 	c.Alerts = Alerts{URL: strings.TrimRight(al.str("gotify_url", ""), "/"), TokenFile: al.str("gotify_token_file", "gotify.token"),
 		Cooldown: time.Duration(al.num("cooldown_minutes", 15, 0, 1440) * float64(time.Minute)), Messages: map[string]Message{}}
 	ms := al.sub("messages")
-	for k, def := range map[string]Message{msgDown: {true, 10, 0}, msgLoss: {true, 8, 2}, msgDevice: {true, 5, 0}, msgSpeed: {true, 3, 0}, msgOffline: {false, 2, 0}} {
+	for k, def := range map[string]Message{msgDown: {true, 10, 0}, msgLoss: {true, 8, 2}, msgDevice: {true, 5, 0}, msgAsked: {true, 5, 0}, msgPlanned: {true, 2, 0}, msgSpeed: {true, 3, 0}, msgOffline: {false, 2, 0}} {
 		m := ms.sub(k)
 		v := Message{Enabled: m.yes("enabled", def.Enabled), Priority: int(m.num("priority", float64(def.Priority), 0, 10))}
 		if k == msgLoss {

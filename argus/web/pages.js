@@ -364,7 +364,7 @@ const targets = {
     html`<tr><th scope="row">Рутер</th><td>према локацији</td><td></td><td></td></tr><tr><th scope="row">Провајдер</th><td>према локацији</td><td></td><td></td></tr>${state.targets.map(targetRow)}`)}</section>`,
 };
 
-const KINDS = [['no_internet', 'Нема интернета'], ['packet_loss', 'Губитак пакета'], ['new_device', 'Нов уређај'], ['speedtest_failed', 'Speedtest није успео'], ['device_offline', 'Уређај се не јавља']];
+const KINDS = [['no_internet', 'Нема интернета'], ['packet_loss', 'Губитак пакета'], ['new_device', 'Нов уређај'], ['speedtest_manual', 'Speedtest, ручно покренут'], ['speedtest_scheduled', 'Speedtest, по распореду'], ['speedtest_failed', 'Speedtest није успео'], ['device_offline', 'Уређај се не јавља']];
 // what the Gotify app for Android does at each priority
 const loud = (p) => (p === '' || !(p >= 0 && p <= 10) ? '' : p < 1 ? 'без обавештења' : p < 4 ? 'без звука' : p < 8 ? 'звук' : 'звук и вибрација');
 const alerts = {

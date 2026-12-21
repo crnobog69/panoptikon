@@ -439,7 +439,7 @@ func (s *Server) apiSpeedRun(r *http.Request) (any, error) {
 	case s.playing(d.router):
 		return nil, errors.New("Gamemode је укључен")
 	}
-	s.enqueue(d)
+	s.enqueue(d, true)
 	return M{"ok": true}, nil
 }
 

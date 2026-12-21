@@ -63,7 +63,7 @@ iris update               # одмах узми нову верзију
 | распоред | `enabled`, `every_hours`, `start_at` (`"07:30"`), `skip_during_gamemode` |
 | `gamemode.programs` | програми који укључују Gamemode |
 | `alerts` | `gotify_url`, `cooldown_minutes` и `messages`. Токен је у датотеци `data/gotify.token`, не овде. |
-| `alerts.messages.<врста>` | `enabled`, `priority` од 0 до 10. Врсте: `no_internet`, `packet_loss` (има и `above_percent`), `new_device`, `speedtest_failed`, `device_offline`. |
+| `alerts.messages.<врста>` | `enabled`, `priority` од 0 до 10. Врсте: `no_internet`, `packet_loss` (има и `above_percent`), `new_device`, `speedtest_manual` и `speedtest_scheduled` (резултат ручно покренутог и оног по распореду), `speedtest_failed`, `device_offline`. |
 | `updates` | `argus_auto`, `iris_auto` |
 
 ## Ажурирање
