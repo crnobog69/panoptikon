@@ -237,7 +237,7 @@ func (s *Server) part(x *extract) (*report.Part, error) {
 	for i, k := range x.keys {
 		name := s.targetName(k, x.mac)
 		if k == wire.KeyISP {
-			name = strings.TrimPrefix(name, "Провајдер, ") + ", први одзив иза рутера"
+			name = strings.TrimPrefix(name, "Провајдер, ") + ", рутер провајдера"
 		}
 		if a := s.addrOf(k, net); a != "" {
 			name += ", " + a

@@ -113,14 +113,21 @@ func cleanMTR(s string) string {
 	return ""
 }
 
+// tailnet is the range Tailscale gives its machines. Some providers use the same one behind the
+// router, and then Tailscale on Linux throws their answers away, while on Windows they arrive.
+var tailnet = netip.MustParsePrefix("100.64.0.0/10")
+
 // FirstHop finds the first address behind the router that answers a direct ping: the
-// provider's side of the line. It looks on the way to dst.
-func FirstHop(gateway, dst netip.Addr) netip.Addr {
+// provider's side of the line. It looks on the way to dst. An address from Tailscale's range
+// is taken only when there is no other, so that every device behind a router finds the same one.
+func FirstHop(gateway, dst netip.Addr) netip.Addr { return firstHop(gateway, dst, Echo) }
+
+func firstHop(gateway, dst netip.Addr, echo func(netip.Addr, int, time.Duration) Reply) (spare netip.Addr) {
 	home := netip.PrefixFrom(gateway, 24).Masked()
 	for ttl := 2; ttl <= 8; ttl++ {
-		r := Echo(dst, ttl, time.Second)
+		r := echo(dst, ttl, time.Second)
 		if r.Status == Timeout {
-			r = Echo(dst, ttl, time.Second)
+			r = echo(dst, ttl, time.Second)
 		}
 		if r.Status == OK {
 			break
@@ -129,14 +136,20 @@ func FirstHop(gateway, dst netip.Addr) netip.Addr {
 			continue
 		}
 		got := 0
-		for range 4 {
-			if Ping(r.From, time.Second).Status == OK {
+		for i := 0; i < 4 && i-got < 2; i++ { // three of four; after two misses there is no point
+			if echo(r.From, 64, time.Second).Status == OK {
 				got++
 			}
 		}
-		if got >= 3 {
+		if got < 3 {
+			continue
+		}
+		if !tailnet.Contains(r.From) {
 			return r.From
 		}
+		if !spare.IsValid() {
+			spare = r.From
+		}
 	}
-	return netip.Addr{}
+	return spare
 }
