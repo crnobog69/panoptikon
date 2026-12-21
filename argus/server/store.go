@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS minute(
 	dev INTEGER, tgt INTEGER, t INTEGER, router INTEGER, sent INTEGER, lost INTEGER, mn REAL, av REAL, mx REAL, pk REAL,
 	PRIMARY KEY(dev, tgt, t, router)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS jitter(dev INTEGER, tgt INTEGER, t INTEGER, router INTEGER, total REAL, pairs INTEGER, PRIMARY KEY(dev, tgt, t, router)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS spread(dev INTEGER, tgt INTEGER, t INTEGER, router INTEGER, counts BLOB, PRIMARY KEY(dev, tgt, t, router)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS traffic(dev INTEGER, t INTEGER, rx INTEGER, tx INTEGER, PRIMARY KEY(dev, t)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS traffic_minute(dev INTEGER, t INTEGER, rx INTEGER, tx INTEGER, rxmax INTEGER, txmax INTEGER, PRIMARY KEY(dev, t)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS game(n INTEGER PRIMARY KEY, dev INTEGER, a INTEGER, b INTEGER);
@@ -169,6 +170,11 @@ func (s *store) add(dev int64, b wire.Batch) error {
 				return err
 			}
 		}
+		if n := len(r.Pings); n > 0 && n <= r.Sent-r.Lost {
+			if err := spreadOut(tx, dev, tgt, minute, router, r.Pings); err != nil {
+				return err
+			}
+		}
 	}
 	if !fresh {
 		return errOldBatch
@@ -201,7 +207,7 @@ func (s *store) clean() {
 	for _, q := range []struct {
 		table string
 		keep  time.Duration
-	}{{"fine", keepFine}, {"traffic", keepFine}, {"minute", keepMinute}, {"jitter", keepMinute}, {"traffic_minute", keepMinute}} {
+	}{{"fine", keepFine}, {"traffic", keepFine}, {"minute", keepMinute}, {"jitter", keepMinute}, {"spread", keepMinute}, {"traffic_minute", keepMinute}} {
 		s.db.Exec(`DELETE FROM `+q.table+` WHERE t < ?`, now.Add(-q.keep).Unix())
 	}
 	s.db.Exec(`DELETE FROM enroll WHERE created < ? AND state <> 'waiting'`, now.Add(-24*time.Hour).Unix())
@@ -295,16 +301,23 @@ func (s *store) sums(dev int64, routers []int64, from, to int64) (map[string]sum
 type total struct {
 	Sent, Lost, Pairs int
 	Avg, Max, Jitter  float64
-	From, To, JFrom   int64 // the first minute, the end of the last, the first with jitter
+	Spread            spread
+	From, To          int64 // the first minute, the end of the last
+	JFrom, SFrom      int64 // the first minute with jitter, and with the spread
 }
 
 func (x total) loss() float64 { return sum{Sent: x.Sent, Lost: x.Lost}.loss() }
 
+// measured picks the minutes of one device behind the given routers, leaving out those in which
+// a speed test was filling the line.
+func measured(table string, routers []int64) string {
+	busy := ` FROM speed WHERE state<>'skip' AND router IN ` + in(routers)
+	return ` FROM ` + table + ` JOIN target k ON k.n=tgt WHERE dev=? AND t>=? AND t<? AND router IN ` + in(routers) + ` AND t NOT IN (
+		SELECT t-t%60` + busy + ` UNION SELECT t+40-(t+40)%60` + busy + `)`
+}
+
 func (s *store) totals(dev int64, routers []int64, from, to int64) (map[string]total, error) {
-	where := func(table string) string {
-		return ` FROM ` + table + ` JOIN target k ON k.n=tgt WHERE dev=? AND t>=? AND t<? AND router IN ` + in(routers) + ` AND (router, t) NOT IN (
-			SELECT router, t-t%60 FROM speed WHERE state<>'skip' UNION SELECT router, t+40-(t+40)%60 FROM speed WHERE state<>'skip') GROUP BY tgt`
-	}
+	where := func(table string) string { return measured(table, routers) + ` GROUP BY tgt` }
 	out := map[string]total{}
 	rows, err := s.db.Query(`SELECT k.key, SUM(sent), SUM(lost), COALESCE(SUM(av*(sent-lost))/NULLIF(SUM(sent-lost),0),0), MAX(mx), MIN(t), MAX(t)+60`+where("minute"), dev, from, to)
 	if err != nil {
@@ -340,5 +353,74 @@ func (s *store) totals(dev int64, routers []int64, from, to int64) (map[string]t
 			out[k] = x
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = s.db.Query(`SELECT k.key, t, counts`+measured("spread", routers), dev, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	all := map[string]*total{}
+	for rows.Next() {
+		var k string
+		var t int64
+		var b []byte
+		if err := rows.Scan(&k, &t, &b); err != nil {
+			return nil, err
+		}
+		x := all[k]
+		if x == nil {
+			y, ok := out[k]
+			if !ok {
+				continue
+			}
+			x = &y
+			all[k] = x
+		}
+		x.Spread.unpack(b)
+		if x.SFrom == 0 || t < x.SFrom {
+			x.SFrom = t
+		}
+	}
+	for k, x := range all {
+		out[k] = *x
+	}
 	return out, rows.Err()
+}
+
+const jumpBy = 50 // ms over the average; what a player notices
+
+// jumps are the minutes in which one device saw the ping to something on the internet jump, and
+// whether it jumped already on the way to the router. minutes are all it measured.
+func (s *store) jumps(dev int64, routers []int64, from, to int64, sums map[string]total) (minutes map[int64]bool, jumped map[int64]bool, err error) {
+	rows, err := s.db.Query(`SELECT k.key, t, mx`+measured("minute", routers), dev, from, to)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	minutes, jumped = map[int64]bool{}, map[int64]bool{}
+	near := map[int64]bool{}
+	for rows.Next() {
+		var k string
+		var t int64
+		var high float64
+		if err := rows.Scan(&k, &t, &high); err != nil {
+			return nil, nil, err
+		}
+		over := high >= sums[k].Avg+jumpBy
+		switch {
+		case k == wire.KeyRouter:
+			near[t] = over
+		case k != wire.KeyISP: // the provider's own address may answer late when it has more important work
+			minutes[t] = true
+			if over {
+				jumped[t] = false
+			}
+		}
+	}
+	for t := range jumped {
+		jumped[t] = near[t]
+	}
+	return minutes, jumped, rows.Err()
 }

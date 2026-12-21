@@ -38,6 +38,8 @@ type Row struct {
 	// Jitter is the sum of the differences between neighbouring pings, Pairs how many there were.
 	Jitter float64 `json:"j,omitempty"`
 	Pairs  int     `json:"jn,omitempty"`
+	// Pings is every one that came back, in ms.
+	Pings []float64 `json:"ms,omitempty"`
 }
 
 // Batch is everything measured in one slot.

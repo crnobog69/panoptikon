@@ -232,6 +232,7 @@ func (a *Agent) shoot(sec int64) {
 			}
 			row.Max = max(row.Max, ms)
 			row.Avg += (ms - row.Avg) / got
+			row.Pings = append(row.Pings, math.Round(ms*100)/100)
 			a.jitter(row, tg.Addr, answer{sec, ms, s.router})
 		}()
 	}

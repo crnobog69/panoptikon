@@ -57,7 +57,7 @@ iris update               # одмах узми нову верзију
 | `devices.<id>` | `name` је назив на страни, `color` је `blue`, `amber`, `violet`, `pink` или `teal`. `id` је име рачунара и не мења се. |
 | `account.name` | име корисника за извештај. Потпис је слика `data/signature.png`, поставља се на страни Налог. |
 | `locations.<id>` | `name`, `routers` (листа MAC адреса рутера), `town` (место потписа у извештају) и `isp`. Уређај је на локацији чији рутер види. |
-| `locations.<id>.isp` | `name` и `ping`, оба могу да буду `"auto"`. `ping` је адреса провајдера која одговара на пинг. `customer_number` је број корисника код тог провајдера. |
+| `locations.<id>.isp` | `name` и `ping`, оба могу да буду `"auto"`. `ping` је адреса провајдера која одговара на пинг. `customer_number` је твој кориснички број са рачуна тог провајдера. |
 | `targets[]` | `name` и `ping` (IPv4 адреса). `"home": true` је онај са почетне стране. |
 | `speedtest.schedule` | `"together"`: сви по распореду `together`. `"per_device"`: сваки по свом у `per_device.<id>`, а ко га нема, по распореду `together`. |
 | распоред | `enabled`, `every_hours`, `start_at` (`"07:30"`), `skip_during_gamemode` |

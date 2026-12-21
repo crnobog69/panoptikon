@@ -201,7 +201,7 @@ async function preview() {
   } catch (e) { box.innerHTML = html`<section class="panel panel--bad"><div class="row">${errIcon()}<p>${sentence(e.message)}</p></div></section>`.s; }
 }
 const here = () => dev(state.devices[0]?.id).loc;
-const townOf = (a, id) => a.places[id]?.town || state.locations.find((l) => l.id === id)?.name || '';
+const townOf = (a, id) => a.places[id]?.town || state.locations.find((l) => l.id === id && l.known)?.name || '';
 const exporting = {
   title: 'Извоз', form: true,
   load: () => api('config'),
@@ -232,7 +232,7 @@ ${field('od', 'Од', html`<input class="input" id="od" name="from" type="date" 
 ${field('do', 'До', html`<input class="input" id="do" name="to" type="date" value="${q('do', isoDay(today))}">`)}
 ${field('lo', 'Локација', html`<select class="input" id="lo" name="location">${places.length > 1 && option('*', 'Све локације')}${places.map((l) => option(l.id, l.name, loc))}</select>`)}
 ${k !== 'csv' && field('me', 'Губитак', html`<select class="input" id="me" name="where">${option('isp', 'Код провајдера')}${option('all', 'Сва места')}</select>`)}
-${k === 'pdf' && html`${field('kr', 'Корисник', html`<input class="input" id="kr" name="customer" type="text" value="${a.name}">`)}${field('bk', 'Број корисника', html`<input class="input measured" id="bk" name="number" type="text" value="${a.places[loc]?.number || ''}">`)}
+${k === 'pdf' && html`${field('kr', 'Корисник', html`<input class="input" id="kr" name="customer" type="text" value="${a.name}">`)}${field('bk', 'Кориснички број', html`<input class="input measured" id="bk" name="number" type="text" value="${a.places[loc]?.number || ''}">`)}
 ${field('mp', 'Место потписа', html`<input class="input" id="mp" name="town" type="text" value="${townOf(a, loc)}">`)}${field('dp', 'Датум потписа', html`<input class="input" id="dp" name="signed" type="date" value="${isoDay(today)}">`)}
 ${field('po', 'Потпис', a.signature ? html`<input class="check" id="po" name="sign" type="checkbox" checked>` : html`<a class="btn" id="po" href="/podesavanja/nalog">Додај потпис</a>`)}
 ${field('mt', 'Путања пакета', html`<input class="check" id="mt" name="mtr" type="checkbox" checked>`)}${field('sp', 'Speedtest', html`<input class="check" id="sp" name="speedtest" type="checkbox" checked>`)}`}
@@ -337,9 +337,9 @@ const account = {
     return html`${top1('Налог', html`<a class="btn" href="/izvoz">Извоз</a>`)}
 <div class="cells"><section class="panel"><h2>Корисник</h2>
 ${field('ime', 'Име и презиме', html`<input class="input" id="ime" name="name" type="text" autocomplete="name" value="${a.name}">`)}
-<p class="label">Име и број корисника су они са рачуна или из уговора са провајдером. Уписују се у извештај.</p>
-${list.length > 0 && table('t--form', [['Локација', 20], ['Провајдер', 24], ['Број корисника', 28], ['Место потписа', 28]],
-      list.map((l) => html`<tr><th scope="row">${l.name}</th><td>${l.ispName || l.org || '–'}</td><td>${input(`number-${l.id}`, `Број корисника, ${l.name}`, a.places[l.id]?.number, '', 'measured')}</td><td>${input(`town-${l.id}`, `Место потписа, ${l.name}`, a.places[l.id]?.town, l.name)}</td></tr>`))}</section>
+<p class="label">Име и кориснички број су они са рачуна или из уговора са провајдером. Уписују се у извештај.</p>
+${list.length > 0 && table('t--form', [['Локација', 20], ['Провајдер', 24], ['Кориснички број', 28], ['Место потписа', 28]],
+      list.map((l) => html`<tr><th scope="row">${l.name}</th><td>${l.ispName || l.org || '–'}</td><td>${input(`number-${l.id}`, `Кориснички број, ${l.name}`, a.places[l.id]?.number, '', 'measured')}</td><td>${input(`town-${l.id}`, `Место потписа, ${l.name}`, a.places[l.id]?.town, l.name)}</td></tr>`))}</section>
 <section class="panel"><div class="head"><h2>Потпис</h2><div class="row"><button type="button" class="btn" data-do="wipe">Обриши</button><button type="button" class="btn" data-do="photo">Учитај слику</button><input type="file" id="slika" accept="image/*" hidden></div></div>
 <canvas class="pad" id="pad" width="1200" height="400" role="img" aria-label="Поље за потпис"></canvas>
 <p class="label">Потпиши се мишем или прстом, или учитај слику потписа на белом папиру.</p></section></div>`;

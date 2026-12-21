@@ -52,14 +52,15 @@ type Report struct {
 type Part struct {
 	Name          string
 	About, Method []Row
-	Total         Table // every target over the whole period
-	TotalNote     string
-	Loss          Table
-	LossNote      string
-	Traces        []Trace
-	TraceTitle    string
-	Speed         *Table
-	SpeedNote     string
+	Sections      []Section
+}
+
+// Section is one numbered table with a note under it, or paths of packets.
+type Section struct {
+	Title, Note string
+	Table       Table
+	Empty       string // said when the table has no rows
+	Traces      []Trace
 }
 
 const (
@@ -125,13 +126,6 @@ func Write(r Report) ([]byte, error) {
 const signHeight = 44.0
 
 func (d *doc) write(r Part, last bool) {
-	// the last table goes to the next page together with the signature, which must not stand alone
-	body := func(least float64, t Table, final bool) float64 {
-		if h := 20 + float64(len(t.Rows))*10.8 + signHeight; last && final && h < 200 {
-			return h
-		}
-		return least
-	}
 	if r.Name != "" {
 		d.chapter, d.section = d.chapter+1, 0
 		d.Ln(6)
@@ -144,31 +138,27 @@ func (d *doc) write(r Part, last bool) {
 	d.title("Начин мерења", 20)
 	d.rows(r.Method)
 
-	if len(r.Total.Rows) > 0 {
-		d.title("Збирни резултати", 24)
-		d.table(r.Total)
-		d.note(r.TotalNote)
-	}
-
-	d.title("Измерени губитак", body(24, r.Loss, r.Speed == nil && len(r.Traces) == 0))
-	if len(r.Loss.Rows) == 0 {
-		d.font("golos", "", 10, 20)
-		d.MultiCell(width, 5.5, "У овом периоду није измерен губитак.", "", "L", false)
-	} else {
-		d.table(r.Loss)
-	}
-	d.note(r.LossNote)
-
-	if len(r.Traces) > 0 {
-		d.title(r.TraceTitle, min(traceHeight(r.Traces[0]), 190))
-		for _, t := range r.Traces {
-			d.trace(t)
+	for i, x := range r.Sections {
+		if len(x.Traces) > 0 {
+			d.title(x.Title, min(traceHeight(x.Traces[0]), 190))
+			for _, t := range x.Traces {
+				d.trace(t)
+			}
+			continue
 		}
-	}
-	if r.Speed != nil {
-		d.title("Speedtest", body(18, *r.Speed, true))
-		d.table(*r.Speed)
-		d.note(r.SpeedNote)
+		body := 24.0
+		// the last table goes to the next page together with the signature, which must not stand alone
+		if h := 20 + float64(len(x.Table.Rows))*10.8 + signHeight; last && i == len(r.Sections)-1 && h < 200 {
+			body = h
+		}
+		d.title(x.Title, body)
+		if len(x.Table.Rows) == 0 {
+			d.font("golos", "", 10, 20)
+			d.MultiCell(width, 5.5, x.Empty, "", "L", false)
+		} else {
+			d.table(x.Table)
+		}
+		d.note(x.Note)
 	}
 }
 
@@ -299,8 +289,11 @@ func (d *doc) table(t Table) {
 	}
 	const line = 4.2
 	size := 8.5
-	if len(t.Columns) > 8 {
+	switch n := len(t.Columns); {
+	case n > 10:
 		size = 7
+	case n > 8:
+		size = 8
 	}
 	draw := func(cells []string, head bool, row int) {
 		wrapped, h := make([][]string, len(cells)), line

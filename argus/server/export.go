@@ -34,6 +34,7 @@ type extract struct {
 	keys     []string // targets in order
 	devs     []deviceInfo
 	events   []group
+	left     bool // there was loss somewhere else, which this export was not asked for
 	names    map[int64]string
 }
 
@@ -122,8 +123,12 @@ func (s *Server) extract(x extract) (*extract, error) {
 		return nil, err
 	}
 	for _, g := range list {
-		if slices.Contains(x.site.numbers(), g.router) && (x.wish.Where == "all" || g.place == placeISP) {
+		switch {
+		case !slices.Contains(x.site.numbers(), g.router):
+		case x.wish.Where == "all" || g.place == placeISP:
 			x.events = append(x.events, g)
+		case g.place != placePing && g.place != placeFull:
+			x.left = true
 		}
 	}
 	return &x, nil
@@ -171,18 +176,24 @@ func (s *Server) writePDF(list []*extract, w io.Writer) error {
 		if err != nil {
 			return err
 		}
-		about := []report.Row{{Label: "Број корисника", Mono: true}, {Label: "Провајдер", Value: s.providerOf(x)}}
+		number, name := short(x.wish.Number, 60), ""
 		if x.wish.Location == everywhere {
+			number, name = "", x.site.Name
 			if l := s.cfg.current().location(x.site.ID); l != nil {
-				about[0].Value = l.Customer
+				number = l.Customer
 			}
-			p.Name, p.About = x.site.Name, about
 			if !x.site.Known { // two nameless networks would look the same
-				p.Name += ", рутер " + x.site.newest().Gateway
+				name += ", рутер " + x.site.newest().Gateway
 			}
+		}
+		about := []report.Row{{Label: "Провајдер", Value: s.providerOf(x)}}
+		if number != "" {
+			about = append(about, report.Row{Label: "Кориснички број", Value: number, Mono: true})
+		}
+		if about = append(about, p.About...); name != "" {
+			p.Name, p.About = name, about
 		} else {
-			about[0].Value = short(x.wish.Number, 60)
-			r.About = append(r.About, about...)
+			r.About, p.About = append(r.About, about...), nil
 		}
 		r.Parts = append(r.Parts, *p)
 	}
@@ -236,10 +247,11 @@ func (s *Server) part(x *extract) (*report.Part, error) {
 		r.Method = append(r.Method, report.Row{Label: fmt.Sprintf("Циљ %d", i+1), Value: name})
 	}
 
-	if err := s.totalTable(x, r); err != nil {
+	if err := s.totalTables(x, r); err != nil {
 		return nil, err
 	}
 
+	loss, traces := report.Table{}, []report.Trace{}
 	all := x.wish.Where == "all"
 	many := false
 	for _, g := range x.events {
@@ -247,7 +259,7 @@ func (s *Server) part(x *extract) (*report.Part, error) {
 			many = true
 		}
 	}
-	cols := []report.Column{{Head: "Р. бр.", Width: 9}, {Head: "Почетак", Width: 19, Mono: true}, {Head: "Трајање", Width: 14, Right: true}}
+	cols := []report.Column{{Head: "Р. бр.", Width: 11}, {Head: "Почетак", Width: 19, Mono: true}, {Head: "Трајање", Width: 14, Right: true}}
 	if many {
 		cols = append(cols, report.Column{Head: "Уређај", Width: 15})
 	}
@@ -292,7 +304,7 @@ func (s *Server) part(x *extract) (*report.Part, error) {
 				continue
 			}
 			row = append(row, decimal(y.loss(), 1)+" %")
-			lossy[[2]int{len(r.Loss.Rows), first + j}] = y.Lost > 0
+			lossy[[2]int{len(loss.Rows), first + j}] = y.Lost > 0
 		}
 		if all {
 			peak := "–"
@@ -301,25 +313,34 @@ func (s *Server) part(x *extract) (*report.Part, error) {
 			}
 			row = append(row, peak)
 		}
-		r.Loss.Rows = append(r.Loss.Rows, row)
+		loss.Rows = append(loss.Rows, row)
 		if x.wish.MTR {
 			for _, t := range s.traces(g.router, g.a, g.b) {
 				tool := "мерио " + t["tool"].(string)
-				r.Traces = append(r.Traces, report.Trace{Caption: fmt.Sprintf("Уз ред %d, %s, %s, %s", i+1, t["dev"], time.Unix(t["t"].(int64), 0).Format(day+" 15:04"), tool), Text: t["text"].(string)})
+				traces = append(traces, report.Trace{Caption: fmt.Sprintf("Уз ред %d, %s, %s, %s", i+1, t["dev"], time.Unix(t["t"].(int64), 0).Format(day+" 15:04"), tool), Text: t["text"].(string)})
 			}
 		}
 	}
-	r.Loss.Columns, r.Loss.Bold = cols, func(i, j int) bool { return lossy[[2]int{i, j}] }
-	if len(r.Loss.Rows) > 0 {
-		r.LossNote = "Послато: број пингова ка сваком циљу."
+	loss.Columns, loss.Bold = cols, func(i, j int) bool { return lossy[[2]int{i, j}] }
+	where, note, title := "", "", "Периоди са губитком"
+	if x.left {
+		where = " код провајдера"
 	}
-	r.TraceTitle = "Путања пакета"
+	if len(loss.Rows) > 0 {
+		slow := ""
+		if slices.ContainsFunc(x.events, func(g group) bool { return g.place == placePing || g.place == placeFull }) {
+			title, slow = "Периоди са губитком или високим пингом", ", или је пинг остао далеко изнад уобичајеног"
+		}
+		note = fmt.Sprintf("Наведено је време у ком је губитак%s био %.0f %% или више%s. Послато: број пингова ка сваком циљу.", where, minLoss, slow)
+	}
+	r.Sections = append(r.Sections, report.Section{Title: title, Table: loss, Note: note, Empty: fmt.Sprintf("У овом периоду није било губитка%s од %.0f %% или више.", where, minLoss)})
+	if len(traces) > 0 {
+		r.Sections = append(r.Sections, report.Section{Title: "Путања пакета", Traces: traces})
+	}
 	if x.wish.Speedtest {
-		var err error
-		if r.Speed, err = s.speedTable(x); err != nil {
+		if err := s.speedTables(x, r); err != nil {
 			return nil, err
 		}
-		r.SpeedNote = "Мерено преко speed.cloudflare.com."
 	}
 	return r, nil
 }
@@ -341,13 +362,23 @@ func grouped(n int) string {
 	return s
 }
 
-// totalTable says how long was really measured and what came out of all of it.
-func (s *Server) totalTable(x *extract, r *report.Part) error {
-	r.Total.Columns = []report.Column{{Head: "Уређај", Width: 18}, {Head: "Циљ", Width: 34}, {Head: "Послато", Width: 18, Right: true, Mono: true}, {Head: "Изгубљено", Width: 20, Right: true, Mono: true}, {Head: "Губитак", Width: 18, Right: true, Mono: true},
-		{Head: "Просечан пинг", Width: 22, Right: true, Mono: true}, {Head: "Највиши пинг", Width: 22, Right: true, Mono: true}, {Head: "Jitter", Width: 18, Right: true, Mono: true}}
+// totalTables says how long was really measured, what came out of all of it, and whether the
+// ping jumped on several devices at once.
+func (s *Server) totalTables(x *extract, r *report.Part) error {
+	number := func(head string, width float64) report.Column {
+		return report.Column{Head: head, Width: width, Right: true, Mono: true}
+	}
+	all := report.Table{Columns: []report.Column{{Head: "Уређај", Width: 17}, {Head: "Циљ", Width: 28}, number("Послато", 17), number("Изгубљено", 19), number("Губитак", 17),
+		number("Просек, ms", 13), number("P95, ms", 11), number("P99, ms", 11), number("Највише, ms", 16), number("Jitter, ms", 12)}}
 	const stamp = day + " 15:04"
-	ms := func(v float64) string { return decimal(v, 1) + " ms" }
-	times, from, jitter := []string{}, int64(0), int64(0)
+	when := func(t int64) string { return time.Unix(t, 0).Format(stamp) }
+	type seen struct {
+		id              string
+		minutes, jumped map[int64]bool
+	}
+	var list []seen
+	var times []string
+	var from, to, jitter, spread int64
 	for _, d := range x.devs {
 		sums, err := s.st.totals(d.n, x.site.numbers(), x.from.Unix(), x.end())
 		if err != nil {
@@ -360,48 +391,106 @@ func (s *Server) totalTable(x *extract, r *report.Part) error {
 			if !ok {
 				continue
 			}
-			if a == 0 || y.From < a {
-				a = y.From
-			}
-			b, sent = max(b, y.To), max(sent, y.Sent)
-			row := []string{d.id, strings.TrimPrefix(s.targetName(k, x.mac), "Провајдер, "), grouped(y.Sent), grouped(y.Lost), share(y.loss()), "–", "–", "–"}
+			a, b, sent = earlier(a, y.From), max(b, y.To), max(sent, y.Sent)
+			row := []string{d.id, strings.TrimPrefix(s.targetName(k, x.mac), "Провајдер, "), grouped(y.Sent), grouped(y.Lost), share(y.loss()), "–", "–", "–", "–", "–"}
 			if y.Lost < y.Sent {
-				row[5], row[6] = ms(y.Avg), ms(y.Max)
+				row[5], row[8] = decimal(y.Avg, 1), decimal(y.Max, 1)
+			}
+			if y.Spread.count() >= 100 { // below that the 99th of 100 means nothing
+				row[6], row[7] = decimal(min(y.Spread.under(0.95), y.Max), 1), decimal(min(y.Spread.under(0.99), y.Max), 1)
+				spread = earlier(spread, y.SFrom)
 			}
 			if y.Pairs > 0 {
-				row[7] = ms(y.Jitter)
-				if jitter == 0 || y.JFrom < jitter {
-					jitter = y.JFrom
-				}
+				row[9] = decimal(y.Jitter, 1)
+				jitter = earlier(jitter, y.JFrom)
 			}
-			r.Total.Rows = append(r.Total.Rows, row)
+			all.Rows = append(all.Rows, row)
 		}
 		if sent == 0 {
 			continue
 		}
-		if from == 0 || a < from {
-			from = a
-		}
-		line := fmt.Sprintf("%s, од %s до %s", duration(int64(sent)), time.Unix(a, 0).Format(stamp), time.Unix(min(b, time.Now().Unix()), 0).Format(stamp))
+		b = min(b, time.Now().Unix())
+		from, to = earlier(from, a), max(to, b)
+		line := duration(int64(sent))
 		if len(x.devs) > 1 {
-			line = d.id + ": " + line
+			line = fmt.Sprintf("%s: %s, од %s до %s", d.id, line, when(a), when(b))
 		}
 		times = append(times, line)
+		one := seen{id: d.id}
+		if one.minutes, one.jumped, err = s.st.jumps(d.n, x.site.numbers(), x.from.Unix(), x.end(), sums); err != nil {
+			return err
+		}
+		list = append(list, one)
 	}
 	if len(times) == 0 {
 		return nil
 	}
+	r.About = append(r.About, report.Row{Label: "Стварно мерено", Value: "од " + when(from) + " до " + when(to)})
 	at := min(len(r.Method), 1) // right under the devices
 	r.Method = slices.Insert(r.Method, at, report.Row{Label: "Трајање мерења", Value: strings.Join(times, "\n")})
-	r.TotalNote = "Минути у којима је рађен Speedtest нису урачунати."
-	if jitter > 0 {
-		r.TotalNote += " Jitter: просечна разлика између два узастопна пинга"
-		if jitter-from > 3600 {
-			r.TotalNote += ", мерен од " + time.Unix(jitter, 0).Format(stamp)
+
+	since := func(t int64) string {
+		if t-from > 3600 {
+			return ", мерено од " + when(t)
 		}
-		r.TotalNote += "."
+		return ""
 	}
+	note := "Минути у којима је рађен Speedtest нису урачунати."
+	if spread > 0 {
+		note += " P95 и P99: толико или мање је трајало 95 %, односно 99 % пингова" + since(spread) + "."
+	}
+	if jitter > 0 {
+		note += " Jitter: просечна разлика између два узастопна пинга" + since(jitter) + "."
+	}
+	r.Sections = append(r.Sections, report.Section{Title: "Збирни резултати", Table: all, Note: note})
+
+	jumps := report.Table{Columns: []report.Column{{Head: "Уређај", Width: 24}, number("Минута са скоком", 24), number("Већ до рутера", 24)}}
+	if len(list) > 1 {
+		jumps.Columns = append(jumps.Columns, number("Истовремено на другом уређају", 32), number("Само на овом уређају", 28))
+	}
+	alone := false
+	for i, d := range list {
+		near, shared, own := 0, 0, 0
+		for t, close := range d.jumped {
+			if close {
+				near++
+			}
+			others, too := false, false
+			for j, o := range list {
+				if i != j && o.minutes[t] {
+					_, also := o.jumped[t]
+					others, too = true, too || also
+				}
+			}
+			switch {
+			case too:
+				shared++
+			case others:
+				own++
+			default:
+				alone = true
+			}
+		}
+		row := []string{d.id, fmt.Sprintf("%s од %s", grouped(len(d.jumped)), grouped(len(d.minutes))), grouped(near)}
+		if len(list) > 1 {
+			row = append(row, grouped(shared), grouped(own))
+		}
+		jumps.Rows = append(jumps.Rows, row)
+	}
+	note = fmt.Sprintf("Скок: минут у ком је пинг ка неком циљу на интернету бар %d ms изнад просека.", jumpBy)
+	if len(list) > 1 && alone {
+		note += " Скокови из времена када је мерио само један уређај нису поређени."
+	}
+	r.Sections = append(r.Sections, report.Section{Title: "Скокови пинга", Table: jumps, Note: note})
 	return nil
+}
+
+// earlier is the earlier of two moments, where 0 is none.
+func earlier(a, b int64) int64 {
+	if a == 0 || b != 0 && b < a {
+		return b
+	}
+	return a
 }
 
 func duration(sec int64) string {
@@ -414,24 +503,42 @@ func duration(sec int64) string {
 	return fmt.Sprintf("%d h %d мин", sec/3600, sec%3600/60)
 }
 
-func (s *Server) speedTable(x *extract) (*report.Table, error) {
-	t := &report.Table{Columns: []report.Column{{Head: "Уређај", Width: 24}, {Head: "Мерено", Width: 34}, {Head: "Број мерења", Width: 18, Right: true, Mono: true}, {Head: "Најмање", Width: 18, Right: true, Mono: true}, {Head: "Просек", Width: 18, Right: true, Mono: true}, {Head: "Највише", Width: 18, Right: true, Mono: true}}}
+func (s *Server) speedTables(x *extract, r *report.Part) error {
+	number := func(head string, width float64) report.Column {
+		return report.Column{Head: head, Width: width, Right: true, Mono: true}
+	}
+	fast := report.Table{Columns: []report.Column{{Head: "Уређај", Width: 24}, {Head: "Мерено", Width: 34}, number("Број мерења", 18), number("Најмање", 18), number("Просек", 18), number("Највише", 18)}}
+	load := report.Table{Columns: []report.Column{{Head: "Уређај", Width: 24}, number("Без оптерећења, просек", 26), number("Преузимање, просек", 22), number("Преузимање, највише", 22), number("Слање, просек", 18), number("Слање, највише", 18)}}
 	for _, d := range x.devs {
-		for _, c := range [][2]string{{"Преузимање, Mbit/s", "down"}, {"Слање, Mbit/s", "up"}} {
-			var n int
-			var low, avg, high float64
-			if err := s.st.db.QueryRow(`SELECT COUNT(*),COALESCE(MIN(`+c[1]+`),0),COALESCE(AVG(`+c[1]+`),0),COALESCE(MAX(`+c[1]+`),0) FROM speed WHERE dev=? AND state='ok' AND t>=? AND t<? AND router IN `+in(x.site.numbers()), d.n, x.from.Unix(), x.end()).Scan(&n, &low, &avg, &high); err != nil {
-				return nil, err
-			}
-			if n > 0 {
-				t.Rows = append(t.Rows, []string{d.id, c[0], strconv.Itoa(n), decimal(low, 1), decimal(avg, 1), decimal(high, 1)})
-			}
+		var n int
+		var v [11]float64
+		if err := s.st.db.QueryRow(`SELECT COUNT(*), COALESCE(MIN(down),0),COALESCE(AVG(down),0),COALESCE(MAX(down),0), COALESCE(MIN(up),0),COALESCE(AVG(up),0),COALESCE(MAX(up),0),
+			COALESCE(AVG(NULLIF(ping,0)),0), COALESCE(AVG(NULLIF(ping_down,0)),0),COALESCE(MAX(ping_down),0), COALESCE(AVG(NULLIF(ping_up,0)),0),COALESCE(MAX(ping_up),0)
+			FROM speed WHERE dev=? AND state='ok' AND t>=? AND t<? AND router IN `+in(x.site.numbers()), d.n, x.from.Unix(), x.end()).
+			Scan(&n, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10]); err != nil {
+			return err
 		}
+		if n == 0 {
+			continue
+		}
+		for i, what := range []string{"Преузимање, Mbit/s", "Слање, Mbit/s"} {
+			fast.Rows = append(fast.Rows, []string{d.id, what, strconv.Itoa(n), decimal(v[3*i], 1), decimal(v[3*i+1], 1), decimal(v[3*i+2], 1)})
+		}
+		row := []string{d.id}
+		for _, ms := range v[6:] {
+			text := "–" // not one ping came back while the line was full
+			if ms > 0 {
+				text = decimal(ms, 1) + " ms"
+			}
+			row = append(row, text)
+		}
+		load.Rows = append(load.Rows, row)
 	}
-	if len(t.Rows) == 0 {
-		return nil, nil
+	if len(fast.Rows) > 0 {
+		r.Sections = append(r.Sections, report.Section{Title: "Speedtest", Table: fast, Note: "Мерено преко speed.cloudflare.com."},
+			report.Section{Title: "Пинг под оптерећењем", Table: load, Note: "Пинг ка Cloudflare док Speedtest пуни везу."})
 	}
-	return t, nil
+	return nil
 }
 
 const iso = "2006-01-02T15:04:05-07:00"

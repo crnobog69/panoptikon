@@ -115,6 +115,9 @@ func Demo(dir string) error {
 				if r.Lost < r.Sent && now.Sub(tx) < 48*time.Hour { // measured only lately, as after an update
 					r.Pairs = r.Sent - 1
 					r.Jitter = float64(r.Pairs) * (0.1 + base[k]*0.03) * (0.6 + rand.Float64()*0.8)
+					for range r.Sent - r.Lost {
+						r.Pings = append(r.Pings, r.Min+(r.Max-r.Min)*math.Pow(rand.Float64(), 3))
+					}
 				}
 				b.Rows = append(b.Rows, r)
 			}
