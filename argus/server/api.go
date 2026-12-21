@@ -78,6 +78,7 @@ func (s *Server) handler() http.Handler {
 		"GET /api/event":           s.apiEvent,
 		"GET /api/speed":           s.apiSpeed,
 		"POST /api/speed":          s.apiSpeedRun,
+		"GET /api/speed/live":      s.apiSpeedLive,
 		"GET /api/traffic":         s.apiTraffic,
 		"GET /api/config":          s.apiConfig,
 		"PUT /api/config":          s.apiConfigSave,
@@ -90,14 +91,17 @@ func (s *Server) handler() http.Handler {
 		"POST /api/gotify/token":   s.apiToken,
 		"POST /api/gotify/test":    s.apiTest,
 		"POST /api/update":         s.apiUpdate,
+		"POST /api/signature":      s.apiSignature,
 	} {
 		m.HandleFunc(path, api(f))
 	}
+	m.HandleFunc("GET /api/signature", s.signaturePNG)
 	m.HandleFunc("GET /iris/{name}", s.irisFile)
 	m.HandleFunc("GET /iris/windows/{code}", s.installScript(installWindows, "iris-setup.exe", `Write-Host '{{text}}' -ForegroundColor Red`))
 	m.HandleFunc("GET /iris/linux/{code}", s.installScript(installLinux, "iris-linux.tar.gz", `echo '{{text}}' >&2; exit 1`))
 	m.HandleFunc("POST /api/iris/connect", s.irisConnect)
 	m.HandleFunc("POST /api/iris/report", s.irisReport)
+	m.HandleFunc("POST /api/iris/speed", s.irisSpeed)
 	s.exportRoutes(m)
 	m.HandleFunc("GET /", s.page)
 

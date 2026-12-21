@@ -36,7 +36,7 @@ func (s *Server) address(port bool) string {
 // installCommands are the lines that install and connect a new device in one go.
 func (s *Server) installCommands(code string) M {
 	url := "http://" + s.address(true) + "/iris/"
-	return M{"windows": `powershell -c "irm ` + url + "windows/" + code + ` | iex"`, "linux": "curl -fsS " + url + "linux/" + code + " | sh"}
+	return M{"windows": "irm " + url + "windows/" + code + " | iex", "linux": "curl -fsS " + url + "linux/" + code + " | sh"}
 }
 
 // installScript answers with the script for one code. Problems come as a script too, one

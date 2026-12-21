@@ -107,8 +107,8 @@ export function plot(c, opt) {
   const grid = ys.map((v) => { const y = Math.max(0.5, Math.min(H - 0.5, H - (v / max) * H)); return `<line x1="0" x2="${CW}" y1="${y}" y2="${y}" vector-effect="non-scaling-stroke" style="stroke: var(--color-rule); stroke-width: 1"></line>`; }).join('');
   const id = `c${++chartNo}`;
   charts.set(id, { from: c.from, step: c.step, n: c.n, series, unit, digits });
-  return html`<div class="plot" data-chart="${id}"><div class="axis axis--y" aria-hidden="true" style="height: ${h}px">${ys.map((v, i) => html`<span style="top: ${100 - (v / max) * 100}%">${num(v, v % 1 ? 1 : 0)}${i === 0 && unit === 'ms' ? `${NB}ms` : ''}</span>`)}</div>
-<svg data-main viewBox="0 0 ${CW} ${H}" preserveAspectRatio="none" style="height: ${h}px" role="img" aria-label="${aria}">${raw(bands + grid + series.map((s) => line(s.values, max, s.color) + (s.real ? dots(s.real, max, s.color) : '')).join(''))}</svg>
+  return html`<div class="plot" data-chart="${id}"><div class="axis axis--y" aria-hidden="true" style="--h: ${h}px">${ys.map((v, i) => html`<span style="top: ${100 - (v / max) * 100}%">${num(v, v % 1 ? 1 : 0)}${i === 0 && unit === 'ms' ? `${NB}ms` : ''}</span>`)}</div>
+<svg data-main viewBox="0 0 ${CW} ${H}" preserveAspectRatio="none" style="--h: ${h}px" role="img" aria-label="${aria}">${raw(bands + grid + series.map((s) => line(s.values, max, s.color) + (s.real ? dots(s.real, max, s.color) : '')).join(''))}</svg>
 ${tracks && series.map((s) => track(s))}
 ${labels && html`<span></span><div class="axis axis--x" aria-hidden="true">${ticksX(c.from, to).map(([p, l]) => html`<span style="left: ${(p * 100).toFixed(2)}%">${l}</span>`)}</div>`}</div>`;
 }
@@ -147,7 +147,7 @@ addEventListener('pointerdown', hover, { passive: true });
 
 // ---------- menu ----------
 const icon = (s) => raw(`<svg viewBox="0 0 20 20" aria-hidden="true">${s}</svg>`);
-const LOGO = raw('<svg class="logo" viewBox="374 320 509 679" role="img" aria-label="Panoptikon"><path fill-rule="evenodd" d="M374 320H699A184 217 0 0 1 883 537A197 217 0 0 1 686 754H526V882L374 999ZM633.7 459.7A81.3 81.3 0 1 0 633.7 622.3A81.3 81.3 0 1 0 633.7 459.7Z"></path></svg>');
+export const LOGO = raw('<svg class="logo" viewBox="374 320 509 679" role="img" aria-label="Panoptikon"><path fill-rule="evenodd" d="M374 320H699A184 217 0 0 1 883 537A197 217 0 0 1 686 754H526V882L374 999ZM633.7 459.7A81.3 81.3 0 1 0 633.7 622.3A81.3 81.3 0 1 0 633.7 459.7Z"></path></svg>');
 const NAV = [
   ['/', 'Почетна', '<path d="M3 9.2 10 3.5l7 5.7V16a1 1 0 0 1-1 1h-3.5v-4.5h-5V17H4a1 1 0 0 1-1-1z"></path>'],
   ['/ping', 'Пинг', '<polyline points="2.5,10.5 6,10.5 8.2,4.5 11.8,15.5 14,10.5 17.5,10.5"></polyline>'],
@@ -191,6 +191,14 @@ const page = document.getElementById('page');
 export const params = () => new URLSearchParams(location.search);
 let current = null, data = null, ticket = 0, down = '';
 
+// on a phone every table row stands by itself, so each cell carries the name of its column
+export function label(root) {
+  for (const t of root.querySelectorAll('table.t')) {
+    const names = [...t.tHead.rows[0].cells].map((c) => c.textContent);
+    for (const r of t.tBodies[0].rows) for (const c of r.cells) if (c.colSpan === 1) c.dataset.name = names[c.cellIndex];
+  }
+}
+
 // swap replaces the content only when it changed, and puts the focus and the scroll back
 function swap(el, s) {
   if (el.dataset.now === s) return;
@@ -198,6 +206,7 @@ function swap(el, s) {
   const scrolls = [...el.querySelectorAll('.scroll-x, pre.log')].map((x) => x.scrollLeft);
   el.innerHTML = s;
   el.dataset.now = s;
+  label(el);
   el.querySelectorAll('.scroll-x, pre.log').forEach((x, i) => { x.scrollLeft = scrolls[i] || 0; });
   const again = f && el.querySelector(`[data-focus="${CSS.escape(f)}"]`);
   if (again) { again.focus({ preventScroll: true }); if (pos != null && again.setSelectionRange) try { again.setSelectionRange(pos, pos); } catch { /* not a text field */ } }
@@ -222,7 +231,7 @@ function render() {
 async function refresh(first) {
   const mine = ++ticket, p = current;
   try {
-    if (first && !state.now) state = await api('state'); // pages ask it which devices there are
+    if (!state.now) state = await api('state'); // pages ask it which devices there are
     const [s, d] = await Promise.all([api('state'), first || !p.form || !data ? p.load() : data]); // no data yet: this one overtook the first
     if (mine !== ticket) return;
     [state, data, down] = [s, d, ''];

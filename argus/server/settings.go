@@ -44,6 +44,7 @@ func (s *Server) apiConfig(*http.Request) (any, error) {
 	}
 	out["speedtest"] = M{"perDevice": c.PerDevice, "together": plan(c.Together), "devices": per}
 	out["alerts"] = M{"url": c.Alerts.URL, "cooldown": c.Alerts.Cooldown.Minutes(), "messages": kinds}
+	out["account"] = s.account(c)
 	out["programs"], out["autoArgus"], out["autoIris"] = c.Programs, c.AutoArgus, c.AutoIris
 	return out, nil
 }

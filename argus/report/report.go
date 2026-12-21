@@ -49,6 +49,8 @@ type Report struct {
 	TraceTitle             string
 	Speed                  *Table
 	SpeedNote              string
+	Signed                 string // place and date
+	Signature              []byte // PNG
 }
 
 const (
@@ -120,7 +122,7 @@ func Write(r Report) ([]byte, error) {
 		d.table(*r.Speed)
 		d.note(r.SpeedNote)
 	}
-	d.sign()
+	d.sign(r.Signed, r.Signature)
 	var out bytes.Buffer
 	if err := f.Output(&out); err != nil {
 		return nil, err
@@ -337,7 +339,7 @@ func (d *doc) trace(t Trace) {
 	d.Ln(3)
 }
 
-func (d *doc) sign() {
+func (d *doc) sign(signed string, signature []byte) {
 	d.room(34)
 	y := d.GetY() + 24
 	d.SetDrawColor(20, 20, 20)
@@ -349,5 +351,18 @@ func (d *doc) sign() {
 		d.Line(x, y, x+w, y)
 		d.SetXY(x, y+1.5)
 		d.CellFormat(w, 5, s, "", 0, "C", false, 0, "")
+	}
+	d.font("golos", "", 10, 20)
+	d.SetXY(margin, y-6)
+	d.CellFormat(w, 5, signed, "", 0, "C", false, 0, "")
+	if len(signature) == 0 {
+		return
+	}
+	opt := fpdf.ImageOptions{ImageType: "PNG"}
+	if i := d.RegisterImageOptionsReader("signature", opt, bytes.NewReader(signature)); i != nil {
+		const most, high = 60.0, 21.0
+		k := min(most/i.Width(), high/i.Height())
+		sw, sh := i.Width()*k, i.Height()*k
+		d.ImageOptions("signature", margin+width-w/2-sw/2, y-sh, sw, sh, false, opt, 0, "")
 	}
 }

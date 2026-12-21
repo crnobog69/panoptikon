@@ -172,6 +172,22 @@ func (s *Server) irisDevice(r *http.Request) (n int64, id string, ok bool) {
 	return n, id, err == nil && s.cfg.current().device(id) != nil
 }
 
+// irisSpeed hears how a running speed test is going.
+func (s *Server) irisSpeed(w http.ResponseWriter, r *http.Request) {
+	dev, _, ok := s.irisDevice(r)
+	if !ok {
+		http.Error(w, "Argus не познаје овај уређај", 403)
+		return
+	}
+	var l wire.Live
+	if err := body(w, r, 16<<10, &l); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	s.speedLive(dev, l.ID, l)
+	reply(w, struct{}{})
+}
+
 func (s *Server) irisReport(w http.ResponseWriter, r *http.Request) {
 	dev, id, ok := s.irisDevice(r)
 	if !ok {

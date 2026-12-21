@@ -93,6 +93,7 @@ type Status struct {
 	Waiting  int         `json:"waiting"`
 	Gamemode bool        `json:"gamemode"`
 	Net      wire.Net    `json:"net"`
+	Rows     []wire.Row  `json:"rows,omitempty"` // the last ten seconds
 	Orders   wire.Orders `json:"orders"`
 }
 
@@ -119,8 +120,9 @@ func hostname() string { h, _ := os.Hostname(); return h }
 
 var web = &http.Client{Timeout: 15 * time.Second}
 
-// Connect introduces this machine to Argus and waits until somebody confirms it on the web page.
-func Connect(ctx context.Context, text string, say func(string)) (name string, err error) {
+// Connect introduces this machine to Argus and waits until somebody confirms it on the web page. asked is
+// called once, when Argus has the request.
+func Connect(ctx context.Context, text string, asked func(server string)) (name string, err error) {
 	code, server, err := wire.ParseCode(text)
 	if err != nil {
 		return "", err
@@ -145,7 +147,7 @@ func Connect(ctx context.Context, text string, say func(string)) (name string, e
 			return "", errors.New("Argus је одбио овај уређај")
 		case !told:
 			told = true
-			say("Потврди уређај на страни Argus-а…")
+			asked(server)
 		}
 		select {
 		case <-ctx.Done():
@@ -203,6 +205,7 @@ type Iris struct {
 	st    Status
 	dirty bool
 	busy  bool // a speed test is running
+	done  bool // it has just ended, so Argus should hear about it
 }
 
 func (i *Iris) Status() Status { i.mu.Lock(); defer i.mu.Unlock(); return i.st }
@@ -222,6 +225,7 @@ func (i *Iris) Run(ctx context.Context) error {
 	i.agent.OnBatch = func(b wire.Batch) {
 		i.mu.Lock()
 		defer i.mu.Unlock()
+		i.st.Rows = b.Rows
 		if i.queue = append(i.queue, b); len(i.queue) > keepUnsent {
 			i.queue = i.queue[len(i.queue)-keepUnsent:]
 		}
@@ -259,7 +263,11 @@ func (i *Iris) Run(ctx context.Context) error {
 			game, sent = g, time.Time{} // Argus should know at once
 			lowPriority(g)
 		}
-		if now.Sub(sent) >= gap && now.Second()%wire.Slot >= 3 { // after the slot has closed
+		i.mu.Lock()
+		done := i.done
+		i.done = false
+		i.mu.Unlock()
+		if done || now.Sub(sent) >= gap && now.Second()%wire.Slot >= 3 { // after the slot has closed
 			sent = now
 			i.report(ctx, g)
 		}
@@ -333,7 +341,7 @@ func (i *Iris) obey(ctx context.Context, l Link, o wire.Orders, game bool) {
 		i.busy = true
 		i.mu.Unlock()
 		if start {
-			go i.measure(ctx, o.Speed, game)
+			go i.measure(ctx, l, o.Speed, game)
 		}
 	}
 	c := LoadControl()
@@ -358,18 +366,34 @@ func (i *Iris) obey(ctx context.Context, l Link, o wire.Orders, game bool) {
 	i.Quit()
 }
 
-func (i *Iris) measure(ctx context.Context, id string, game bool) {
+func (i *Iris) measure(ctx context.Context, l Link, id string, game bool) {
+	// the page follows the test; a slow answer only makes it skip a step
+	live := make(chan wire.Live, 1)
+	defer close(live)
+	go func() {
+		for x := range live {
+			post(ctx, l, "/api/iris/speed", x, &struct{}{})
+		}
+	}()
+	show := func(x wire.Live) {
+		x.ID = id
+		select {
+		case <-live: // not sent yet, and already old
+		default:
+		}
+		live <- x
+	}
 	out := wire.Speed{ID: id, T: time.Now().Unix(), Router: i.agent.Net().Router}
 	if game {
 		out.Error = "Gamemode је укључен"
-	} else if r, err := probe.SpeedTest(ctx); err != nil {
+	} else if r, err := probe.SpeedTest(ctx, show); err != nil {
 		out.Error = err.Error()
 	} else {
 		out.Down, out.Up, out.Ping, out.PingDown, out.PingUp = r.Down, r.Up, r.Ping, r.PingDown, r.PingUp
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.speed, i.busy = append(i.speed, out), false
+	i.speed, i.busy, i.done = append(i.speed, out), false, true
 }
 
 // fetch downloads one of the files Argus carries and checks it.

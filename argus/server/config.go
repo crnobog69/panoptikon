@@ -14,6 +14,7 @@ import (
 )
 
 type Config struct {
+	Account   string // whose name goes on the report
 	Devices   []Device
 	Locations []Location
 	Targets   []Target
@@ -32,6 +33,8 @@ type Location struct {
 	ID, Name         string
 	Routers          []string
 	ISPName, ISPPing string // empty when Argus finds them out itself
+	Customer         string // the user's number with this provider
+	Town             string // where the report is signed
 }
 
 type Target struct {
@@ -101,6 +104,9 @@ func defaultConfig(host string) string {
   "updates": {
     "argus_auto": true,
     "iris_auto": true
+  },
+  "account": {
+    "name": ""
   }
 }
 `, "HOST", host, 1)
@@ -231,6 +237,9 @@ func readConfig(root *node) (*Config, error) {
 	r := read(root, "config.json")
 	r.str("$schema", "")
 
+	acc := r.sub("account")
+	c.Account = acc.str("name", "")
+
 	devs := r.take("devices", '{', "у витичастим заградама")
 	if devs != nil {
 		for i, id := range devs.keys {
@@ -254,7 +263,7 @@ func readConfig(root *node) (*Config, error) {
 		for i, id := range locs.keys {
 			l := read(locs.kids[i], id)
 			isp := l.sub("isp")
-			loc := Location{ID: id, Name: l.str("name", id), Routers: l.list("routers"), ISPName: isp.str("name", ""), ISPPing: isp.str("ping", "")}
+			loc := Location{ID: id, Name: l.str("name", id), Routers: l.list("routers"), ISPName: isp.str("name", ""), ISPPing: isp.str("ping", ""), Customer: isp.str("customer_number", ""), Town: l.str("town", "")}
 			if err := l.done(isp); err != nil {
 				return nil, err
 			}
@@ -367,7 +376,7 @@ func readConfig(root *node) (*Config, error) {
 
 	up := r.sub("updates")
 	c.AutoArgus, c.AutoIris = up.yes("argus_auto", true), up.yes("iris_auto", true)
-	return c, r.done(gm, up)
+	return c, r.done(acc, gm, up)
 }
 
 func is4(s string) bool { a, err := netip.ParseAddr(s); return err == nil && a.Is4() }

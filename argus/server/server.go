@@ -92,7 +92,7 @@ func (s *Server) apply() {
 
 func (c *Config) wireTargets() (out []wire.Target) {
 	for _, t := range c.Targets {
-		out = append(out, wire.Target{Key: t.Addr, Addr: t.Addr})
+		out = append(out, wire.Target{Key: t.Addr, Addr: t.Addr, Name: t.Name})
 	}
 	return out
 }

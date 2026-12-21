@@ -1,5 +1,5 @@
 // What each page loads and how it looks. A page: {title, load, view, do, input, form, ready}.
-import { NB, RANGES, act, api, clock, color, copy, date, dayName, dev, edit, errIcon, fig, go, html, isoDay, legend, nameOf, num, okIcon, params, plot, reload, say, seg, sentence, span, state, table, top, when, who } from './app.js';
+import { LOGO, NB, RANGES, act, api, clock, color, copy, date, dayName, dev, edit, errIcon, fig, go, html, isoDay, label, legend, nameOf, num, okIcon, params, plot, reload, say, seg, sentence, span, state, table, top, when, who } from './app.js';
 
 const q = (k, def) => params().get(k) || def;
 const range = () => (RANGES.some(([k]) => k === q('opseg')) ? q('opseg') : 'h6');
@@ -33,12 +33,12 @@ const home = {
     const c = d.chart, devs = c.lines.map((l) => l.dev);
     return html`<div class="head">${head}</div>
 ${tiles.length ? html`<div class="figs figs--auto">${tiles}</div>` : ''}
-<section class="panel"><div class="head"><h2>${d.target}, последња 24${NB}h</h2>${legend(devs, c.games.length)}</div>
+<div class="split"><section class="panel"><div class="head"><h2>${d.target}, последња 24${NB}h</h2>${legend(devs, c.games.length)}</div>
 ${devs.length ? plot(c, { h: 210, aria: `Пинг, ${d.target}, последња 24 сата` }) : html`<p>Прва мерења стижу за неколико секунди.</p>`}</section>
 <section class="panel"><div class="head"><h2>Последњи догађаји</h2>${d.events.length ? html`<a class="more" href="/dogadjaji">Сви догађаји</a>` : ''}</div>
 ${d.events.length ? table('', [['Време', 14], ['Уређај', 24], ['Локација', 12], ['Место', 26], ['Трајање', 12, 1], ['Измерено', 12, 1]],
       d.events.map((e) => html`<tr><th scope="row"><a href="/dogadjaji?dogadjaj=${e.id}">${dayName(e.a)} ${mono(clock(e.a))}</a></th><td>${e.devs.map(who)}</td><td>${e.loc}</td><td>${e.where}</td><td class="num">${lasted(e)}</td><td class="num">${measured(e)}</td></tr>`))
-      : html`<p>Нема губитка последњих 7${NB}дана.</p>`}</section>`;
+      : html`<p>Нема губитка последњих 7${NB}дана.</p>`}</section></div>`;
   },
 };
 
@@ -52,12 +52,11 @@ const ping = {
 ${!devs.length ? empty('Нема мерења', `На овој локацији нема мерења последњих ${name}.`) : html`<div class="two">
 ${d.targets.map((t) => html`<section class="panel"><div class="head"><h2>${t.name}</h2>${t.addr && html`<span class="measured label">${t.addr}</span>`}</div>
 ${t.key === 'isp' && !t.addr ? html`<p>Ниједна адреса провајдера не одговара на пинг.</p>` : plot({ ...d, lines: t.lines }, { least: t.key === 'router' ? 4 : 40, aria: `Пинг, ${t.name}, последњих ${name}` })}</section>`)}
-</div>
-<section class="panel" aria-label="Бројеви по циљу">${table('', [['Циљ', 22], ['Уређај', 22], ['Сада', 14, 1], ['Просек', 14, 1], ['Највиши', 14, 1], ['Губитак', 14, 1]],
+<section class="panel row-all" aria-label="Бројеви по циљу">${table('', [['Циљ', 22], ['Уређај', 22], ['Сада', 14, 1], ['Просек', 14, 1], ['Највиши', 14, 1], ['Губитак', 14, 1]],
       d.rows.map((r) => {
         const n = r.key === 'router' ? 2 : 1, here = dev(r.dev).online && dev(r.dev).loc === d.loc;
         return html`<tr><th scope="row">${r.name}</th><td>${who(r.dev)}</td><td class="num">${here ? ms(r.now, n) : 'није ту'}</td><td class="num">${r.dead ? '–' : ms(r.avg, n)}</td><td class="num">${r.dead ? '–' : ms(r.max, n)}</td><td class="num${r.loss >= 2 ? ' bad' : ''}">${num(r.loss, 2)}${NB}%</td></tr>`;
-      }))}</section>`}`;
+      }))}</section></div>`}`;
   },
 };
 
@@ -80,26 +79,69 @@ const events = {
 <div class="figs figs--four">${figs}</div>
 <section class="panel"><div class="head"><h3>${e.target}</h3>${legend(e.seen, c.games.length)}</div>
 ${plot(c, { h: 170, aria: `Пинг, ${e.target}, од ${clock(c.from)}` })}</section>
-<section class="panel"><h3>${e.jump ? 'Највиши пинг по циљу' : 'Губитак по циљу'}</h3>${table('', [['Циљ', 40], ...e.seen.map((d) => [nameOf(dev(d)), 60 / e.seen.length, 1])],
+<div class="cells"><section class="panel"><h3>${e.jump ? 'Највиши пинг по циљу' : 'Губитак по циљу'}</h3>${table('', [['Циљ', 40], ...e.seen.map((d) => [nameOf(dev(d)), 60 / e.seen.length, 1])],
       e.table.map((r) => html`<tr><th scope="row">${r.name}</th>${r.cells.map((x) => (x == null ? html`<td class="num">–</td>` : e.jump ? html`<td class="num">${ms(x.max, r.key === 'router' ? 1 : 0)}</td>` : html`<td class="num${x.loss > 0 ? ' bad' : ''}">${num(x.loss)}${NB}%</td>`))}</tr>`))}</section>
-${e.traces.map((t) => html`<section class="panel"><div class="head"><h3>${t.tool === 'mtr' ? 'mtr' : 'Путања'}, ${nameOf(dev(t.dev))}</h3><span class="measured label">${clock(t.t)}</span></div><pre class="log" tabindex="0" aria-label="Путања пакета">${t.text}</pre></section>`)}
+${e.traces.map((t) => html`<section class="panel"><div class="head"><h3>${t.tool === 'mtr' ? 'mtr' : 'Путања'}, ${nameOf(dev(t.dev))}</h3><span class="measured label">${clock(t.t)}</span></div><pre class="log" tabindex="0" aria-label="Путања пакета">${t.text}</pre></section>`)}</div>
 </div></div>`;
   },
 };
 
 // ---------- speed tests ----------
 const VIA = () => html`преко ${mono('speed.cloudflare.com')}`;
+// the gauge has the same step between its marks, so slow and fast lines both use all of it
+const MARKS = [0, 5, 10, 50, 100, 250, 500, 1000], TICKS = 32; // points of one direction: 8 seconds, four a second
+const turned = (v) => { const i = MARKS.findIndex((m) => m > v); return i < 0 ? 1 : (i - 1 + (v - MARKS[i - 1]) / (MARKS[i] - MARKS[i - 1])) / (MARKS.length - 1); };
+const around = (p, r) => { const a = ((150 + 240 * p) * Math.PI) / 180; return [120 + r * Math.cos(a), 120 + r * Math.sin(a)].map((x) => x.toFixed(1)); };
+const ARC = `M${around(0, 100).join(' ')}A100 100 0 1 1 ${around(1, 100).join(' ')}`;
+const PHASES = { ping: 'Пинг', down: 'Преузимање', up: 'Слање' };
+const liveShell = (id) => html`<section class="panel live" id="live" style="--dev: var(${color(id)})" aria-label="Мерење у току">
+<svg class="gauge" viewBox="0 0 240 184" aria-hidden="true"><path class="gauge-all" d="${ARC}"></path><path class="gauge-now" d="${ARC}" pathLength="1"></path>
+${MARKS.map((m, i) => { const [x, y] = around(i / (MARKS.length - 1), 80); return html`<text class="gauge-mark" x="${x}" y="${y}">${m}</text>`; })}
+<text class="gauge-value" x="120" y="120" data-live="value"></text><text class="gauge-unit" x="120" y="146" data-live="unit"></text></svg>
+<div class="live-side"><p class="label" role="status" data-live="says"></p>
+<dl class="live-figs">${Object.entries(PHASES).map(([k, name]) => html`<div data-phase="${k}"><dt>${name}</dt><dd><span class="v" data-live="${k}">–</span><span class="u">${k === 'ping' ? 'ms' : 'Mbit/s'}</span></dd></div>`)}</dl>
+<div class="plot" data-live="curve"></div></div></section>`;
+function drawLive(id, x) {
+  const box = document.getElementById('live');
+  if (!box) return;
+  const l = x.live || {}, at = (k) => box.querySelector(`[data-live="${k}"]`), now = l[l.phase];
+  const text = (k, s) => { if (at(k).textContent !== s) at(k).textContent = s; };
+  text('says', x.job === 'waiting' ? 'Чека ред' : l.phase ? `${PHASES[l.phase]}…` : `Чекам да се јави ${nameOf(dev(id))}…`);
+  text('value', now ? num(now) : '–'); text('unit', l.phase === 'ping' ? 'ms' : 'Mbit/s');
+  box.querySelector('.gauge-now').style.strokeDashoffset = 1 - (now && l.phase !== 'ping' ? turned(now) : 0);
+  for (const k in PHASES) { text(k, l[k] ? num(l[k]) : '–'); box.querySelector(`[data-phase="${k}"]`).classList.toggle('now', k === l.phase); }
+  const a = l.downs || [], b = l.ups || [], max = top([...a, ...b], 20), y = (v) => (199 - (v / max) * 198).toFixed(1);
+  const curve = (vals, from) => vals.map((v, i) => `${i ? 'L' : 'M'}${(from + ((i + 0.5) * 500) / Math.max(TICKS, vals.length)).toFixed(1)} ${y(v)}`).join('');
+  at('curve').innerHTML = html`<div class="axis axis--y" aria-hidden="true">${[max, max / 2, 0].map((v, i) => html`<span style="top: ${i * 50}%">${num(v, 0)}</span>`)}</div>
+<svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true"><path class="live-grid" d="M0 1H1000M0 100H1000M0 199H1000M500 0V200" vector-effect="non-scaling-stroke"></path><path class="live-line" d="${curve(a, 0)}${curve(b, 500)}" vector-effect="non-scaling-stroke"></path></svg>
+<span></span><div class="axis axis--x" aria-hidden="true"><span style="left: 25%">Преузимање</span><span style="left: 75%">Слање</span></div>`.s;
+}
+let following = false;
+async function follow() {
+  if (following) return;
+  following = true;
+  try {
+    while (document.getElementById('live') && !document.hidden) {
+      const id = picked(), x = await api(`speed/live?dev=${encodeURIComponent(id)}`);
+      if (location.pathname !== '/speedtest' || id !== picked()) continue;
+      if (!x.job) { reload(true); return; }
+      drawLive(id, x);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  } catch { /* the next refresh of the page starts it again */ } finally { following = false; }
+}
 const speedtest = {
   title: 'Speedtest',
   load: () => api(`speed?dev=${encodeURIComponent(picked())}`),
   do: { run: async (b) => { if (await act(b, () => api(`speed?dev=${encodeURIComponent(b.dataset.dev)}`, {}))) reload(true); } },
+  ready: () => { follow(); },
   view(d) {
     const ok = d.runs.filter((r) => r.state === 'ok'), last = ok[0], newest = d.runs.find((r) => r.state !== 'skip'), failed = newest?.state === 'fail' && !d.job;
-    const why = { running: 'мерим…', waiting: 'чека ред' }[d.job] || (!d.online ? 'не јавља се' : d.playing ? 'чека да се Gamemode искључи' : '');
+    const why = d.job || (!d.online ? 'не јавља се' : d.playing ? 'чека да се Gamemode искључи' : '');
     const button = (text, cls = 'btn--primary') => html`<button type="button" class="btn ${cls}" data-do="run" data-dev="${d.dev}" data-focus="run"${why ? html` disabled` : ''}>${text}</button>`;
-    const head = html`<div class="head"><div class="row"><h1>Speedtest</h1>${devSeg()}<span class="label">${VIA()}</span></div><div class="row" data-says><span class="label" role="status">${why || (d.next ? `следећи у ${when(d.next)}` : '')}</span><span class="said"></span>${button('Покрени')}</div></div>`;
+    const head = html`<div class="head"><div class="row"><h1>Speedtest</h1>${devSeg()}<span class="label">${VIA()}</span></div><div class="row" data-says><span class="label" role="status">${!d.job && (why || (d.next ? `следећи у ${when(d.next)}` : ''))}</span><span class="said"></span>${button('Покрени')}</div></div>`;
     const fail = failed && html`<section class="panel panel--bad note"><div class="row">${errIcon()}<div><h2>Speedtest није успео</h2><p>${newest.note}. ${dayName(newest.t)} у ${clock(newest.t)}.</p></div></div>${button('Покушај поново', '')}</section>`;
-    if (!last) return html`${head}${fail || empty('Још нема резултата', d.next ? `Следеће мерење је у ${when(d.next)}.` : 'Распоред је искључен.')}`;
+    if (!last) return html`${head}${d.job ? liveShell(d.dev) : fail || empty('Још нема резултата', d.next ? `Следеће мерење је у ${when(d.next)}.` : 'Распоред је искључен.')}`;
     const at = `${dayName(last.t)} у ${clock(last.t)}`, from = Math.floor(state.now / 3600 - 167) * 3600, week = { from, step: 3600, n: 168 };
     const chart = (i, name) => {
       const vals = Array(168).fill(null);
@@ -107,10 +149,10 @@ const speedtest = {
       return html`<section class="panel"><div class="head"><h2>${name}</h2><span class="label">Mbit/s, последњих 7${NB}дана</span></div>${plot(week, { series: [{ name, color: color(d.dev), values: joined(vals), real: vals }], unit: 'Mbit/s', least: 20, tracks: false, h: 160, aria: `${name}, ${nameOf(dev(d.dev))}, последњих 7 дана, у Mbit/s` })}</section>`;
     };
     return html`${head}${fail}
-<div class="figs figs--four">${fig('Преузимање', num(last.v[0]), 'Mbit/s', at)}${fig('Слање', num(last.v[1]), 'Mbit/s', at)}${fig('Пинг у миру', String(Math.round(last.v[2])), 'ms')}${fig('Пинг при слању', String(Math.round(last.v[4])), 'ms')}</div>
-<div class="two">${chart(0, 'Преузимање')}${chart(1, 'Слање')}</div>
+${d.job ? liveShell(d.dev) : html`<div class="figs figs--four">${fig('Преузимање', num(last.v[0]), 'Mbit/s', at)}${fig('Слање', num(last.v[1]), 'Mbit/s', at)}${fig('Пинг у миру', String(Math.round(last.v[2])), 'ms')}${fig('Пинг при слању', String(Math.round(last.v[4])), 'ms')}</div>`}
+<div class="split"><div class="two">${chart(0, 'Преузимање')}${chart(1, 'Слање')}</div>
 <section class="panel"><div class="head"><h2>Мерења</h2><span class="label">брзине у Mbit/s</span></div>${table('', [['Време', 18], ['Локација', 12], ['Преузимање', 15, 1], ['Слање', 12, 1], ['Пинг', 11, 1], ['При преузимању', 17, 1], ['При слању', 15, 1]],
-      d.runs.slice(0, 24).map((r) => html`<tr><th scope="row">${dayName(r.t)} ${mono(clock(r.t))}</th><td>${r.loc}</td>${r.state === 'ok' ? html`<td class="num">${num(r.v[0])}</td><td class="num">${num(r.v[1])}</td>${[2, 3, 4].map((i) => html`<td class="num">${Math.round(r.v[i])}${NB}ms</td>`)}` : html`<td colspan="5">${r.state === 'skip' ? 'прескочен, Gamemode' : `није успео: ${low(r.note)}`}</td>`}</tr>`))}</section>`;
+      d.runs.slice(0, 24).map((r) => html`<tr><th scope="row">${dayName(r.t)} ${mono(clock(r.t))}</th><td>${r.loc}</td>${r.state === 'ok' ? html`<td class="num">${num(r.v[0])}</td><td class="num">${num(r.v[1])}</td>${[2, 3, 4].map((i) => html`<td class="num">${Math.round(r.v[i])}${NB}ms</td>`)}` : html`<td colspan="5">${r.state === 'skip' ? 'прескочен, Gamemode' : `није успео: ${low(r.note)}`}</td>`}</tr>`))}</section></div>`;
   },
 };
 // tests are hours apart: join them with a line, but leave longer gaps open
@@ -137,7 +179,7 @@ ${!d.rx && !d.tx ? empty('Нема мерења', `${nameOf(dev(d.dev))} нем�
 const field = (id, label, control) => html`<div class="field"><label for="${id}">${label}</label>${control}</div>`;
 const option = (v, t, on) => html`<option value="${v}"${v === on ? html` selected` : ''}>${t}</option>`;
 let pdfURL = '', pdfTimer = 0;
-const exportForm = (root) => { const f = root.querySelector('#ex').elements; return { from: f.from.value, to: f.to.value, location: f.location.value, where: f.where?.value || 'all', customer: f.customer?.value || '', number: f.number?.value || '', mtr: !!f.mtr?.checked, speedtest: !!f.speedtest?.checked, now: true }; };
+const exportForm = (root) => { const f = root.querySelector('#ex').elements; return { from: f.from.value, to: f.to.value, location: f.location.value, where: f.where?.value || 'all', customer: f.customer?.value || '', number: f.number?.value || '', town: f.town?.value || '', signed: f.signed?.value || '', sign: !!f.sign?.checked, mtr: !!f.mtr?.checked, speedtest: !!f.speedtest?.checked, now: true }; };
 async function exportFile(kind, body) {
   const r = await fetch(`/api/export/${kind}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Извоз није успео.');
@@ -158,11 +200,15 @@ async function preview() {
     } else box.innerHTML = html`<section class="panel"><div class="head"><h2>${name}</h2></div><pre class="log" tabindex="0" aria-label="Почетак датотеке">${await blob.text()}</pre></section>`.s;
   } catch (e) { box.innerHTML = html`<section class="panel panel--bad"><div class="row">${errIcon()}<p>${sentence(e.message)}</p></div></section>`.s; }
 }
+const townOf = (a, id) => a.places[id]?.town || state.locations.find((l) => l.id === id)?.name || '';
 const exporting = {
   title: 'Извоз', form: true,
-  load: async () => ({}),
+  load: () => api('config'),
   ready: preview,
-  input() { clearTimeout(pdfTimer); pdfTimer = setTimeout(preview, 600); },
+  input(el, { account: a }) {
+    const f = el.form?.elements;
+    if (el.name === 'location' && f.number) { f.number.value = a.places[el.value]?.number || ''; f.town.value = townOf(a, el.value); } // both belong to the place
+    clearTimeout(pdfTimer); pdfTimer = setTimeout(preview, 600); },
   do: {
     get: (b) => act(b, async () => {
       const { blob, name } = await exportFile(kind(), exportForm(document.getElementById('body')));
@@ -170,16 +216,19 @@ const exporting = {
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
     }),
   },
-  view() {
+  view({ account: a }) {
     const today = new Date(), week = new Date(Date.now() - 6 * 864e5), k = kind(), places = state.locations.filter((l) => l.seen);
+    const loc = (places.find((l) => l.id === dev(state.devices[0]?.id).loc) || places[0])?.id;
     return html`<div class="head"><h1>Извоз</h1><div class="row" data-says><span class="said"></span><button type="button" class="btn btn--primary" data-do="get">Преузми</button></div></div>
-<div class="md"><section class="panel" aria-label="Шта се извози">${seg('Формат', 'vrsta', [['pdf', '.pdf'], ['csv', '.csv'], ['json', '.json']], k)}
-<form id="ex" class="stack stack--sm" autocomplete="off">
+<div class="md md--even"><section class="panel" aria-label="Шта се извози"><div class="head">${seg('Формат', 'vrsta', [['pdf', '.pdf'], ['csv', '.csv'], ['json', '.json']], k)}${k === 'pdf' && html`<a class="more" href="/podesavanja/nalog">Налог</a>`}</div>
+<form id="ex" class="stack stack--sm fields" autocomplete="off">
 ${field('od', 'Од', html`<input class="input" id="od" name="from" type="date" value="${q('od', isoDay(week))}">`)}
 ${field('do', 'До', html`<input class="input" id="do" name="to" type="date" value="${q('do', isoDay(today))}">`)}
-${field('lo', 'Локација', html`<select class="input" id="lo" name="location">${places.map((l) => option(l.id, l.name, dev(state.devices[0]?.id).loc))}</select>`)}
-${k !== 'csv' && field('me', 'Место', html`<select class="input" id="me" name="where">${option('isp', 'Провајдер')}${option('all', 'Сва места')}</select>`)}
-${k === 'pdf' && html`${field('kr', 'Корисник', html`<input class="input" id="kr" name="customer" type="text">`)}${field('bk', 'Број корисника', html`<input class="input measured" id="bk" name="number" type="text">`)}
+${field('lo', 'Локација', html`<select class="input" id="lo" name="location">${places.map((l) => option(l.id, l.name, loc))}</select>`)}
+${k !== 'csv' && field('me', 'Губитак', html`<select class="input" id="me" name="where">${option('isp', 'Код провајдера')}${option('all', 'Сва места')}</select>`)}
+${k === 'pdf' && html`${field('kr', 'Корисник', html`<input class="input" id="kr" name="customer" type="text" value="${a.name}">`)}${field('bk', 'Број корисника', html`<input class="input measured" id="bk" name="number" type="text" value="${a.places[loc]?.number || ''}">`)}
+${field('mp', 'Место потписа', html`<input class="input" id="mp" name="town" type="text" value="${townOf(a, loc)}">`)}${field('dp', 'Датум потписа', html`<input class="input" id="dp" name="signed" type="date" value="${isoDay(today)}">`)}
+${field('po', 'Потпис', a.signature ? html`<input class="check" id="po" name="sign" type="checkbox" checked>` : html`<a class="btn" id="po" href="/podesavanja/nalog">Додај потпис</a>`)}
 ${field('mt', 'Путања пакета', html`<input class="check" id="mt" name="mtr" type="checkbox" checked>`)}${field('sp', 'Speedtest', html`<input class="check" id="sp" name="speedtest" type="checkbox" checked>`)}`}
 </form></section><div class="stack" id="prev"><p class="label" role="status">Правим преглед…</p></div></div>`;
   },
@@ -209,6 +258,88 @@ const devices = {
     state.devices.map((d) => html`<tr><th scope="row"><span class="who measured"><span class="key key--${d.color}" aria-hidden="true"></span>${d.id}</span></th><td>${input(`dev-${d.id}`, `Назив, ${d.id}`, d.name)}</td><td>${d.argus ? 'Argus' : 'Iris'} ${mono(d.version || '')}</td><td>${d.known ? d.locName : '–'}</td><td>${d.last ? (d.wifi ? 'Wi-Fi' : 'кабл') : '–'}</td><td class="num">${d.last ? when(d.last) : '–'}</td><td class="num">${d.argus ? '' : html`<button type="button" class="btn" data-do="remove" data-dev="${d.id}">Уклони</button>`}</td></tr>`))}</section>`,
 };
 
+// ---------- the account: who the report is from ----------
+const pad = { el: null, changed: false, at: null };
+const ink = () => Object.assign(pad.el.getContext('2d'), { lineWidth: 6, lineCap: 'round', lineJoin: 'round', strokeStyle: '#10151c', fillStyle: '#10151c' });
+const spot = (e) => { const r = pad.el.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * pad.el.width, ((e.clientY - r.top) / r.height) * pad.el.height]; };
+function pen(e) {
+  const c = ink();
+  if (e.type === 'pointerdown') {
+    if (e.button) return;
+    pad.el.setPointerCapture(e.pointerId);
+    const [x, y] = spot(e);
+    pad.at = { x, y, mx: x, my: y }; pad.changed = true;
+    c.beginPath(); c.arc(x, y, 3, 0, 7); c.fill();
+  } else if (e.type === 'pointermove' && pad.at) {
+    for (const p of e.getCoalescedEvents?.() || [e]) { // a curve through the middles is smooth where straight lines would show corners
+      const [x, y] = spot(p), a = pad.at, mx = (a.x + x) / 2, my = (a.y + y) / 2;
+      c.beginPath(); c.moveTo(a.mx, a.my); c.quadraticCurveTo(a.x, a.y, mx, my); c.stroke();
+      pad.at = { x, y, mx, my };
+    }
+  } else if (e.type !== 'pointermove' && pad.at) { // the curve stops half a step before the last point
+    const a = pad.at;
+    c.beginPath(); c.moveTo(a.mx, a.my); c.lineTo(a.x, a.y); c.stroke();
+    pad.at = null;
+  }
+}
+async function place(blob, scan) {
+  let p;
+  try { p = await createImageBitmap(blob); } catch { throw new Error('Слика не може да се отвори.'); }
+  const { el } = pad, c = ink(), k = Math.min((el.width * 0.9) / p.width, (el.height * 0.9) / p.height, scan ? 9 : 1), w = p.width * k, h = p.height * k;
+  c.clearRect(0, 0, el.width, el.height);
+  if (scan) { c.fillStyle = '#fff'; c.fillRect(0, 0, el.width, el.height); }
+  c.drawImage(p, (el.width - w) / 2, (el.height - h) / 2, w, h);
+  if (!scan) return;
+  // a photo of a signature on paper: what is as light as the paper disappears
+  const x0 = Math.ceil((el.width - w) / 2), y0 = Math.ceil((el.height - h) / 2), d = c.getImageData(x0, y0, Math.floor(w), Math.floor(h)), light = new Uint8Array(d.data.length / 4), count = new Uint32Array(256);
+  for (let i = 0; i < light.length; i++) { light[i] = 0.3 * d.data[i * 4] + 0.59 * d.data[i * 4 + 1] + 0.11 * d.data[i * 4 + 2]; count[light[i]]++; }
+  let paper = 255; for (let n = 0; paper > 60 && (n += count[paper]) < light.length / 2;) paper--;
+  for (let i = 0; i < light.length; i++) d.data[i * 4 + 3] = Math.max(0, Math.min(1, (paper * 0.85 - light[i]) / (paper * 0.35))) * 255;
+  c.clearRect(0, 0, el.width, el.height); c.putImageData(d, x0, y0);
+  pad.changed = true;
+}
+// only the part with ink, so the signature has the same size in every report
+function signed() {
+  const { el } = pad, { width: w, height: h } = el, d = ink().getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 30) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  if (x1 < 0) return '';
+  const out = Object.assign(document.createElement('canvas'), { width: x1 - x0 + 1, height: y1 - y0 + 1 });
+  out.getContext('2d').drawImage(el, -x0, -y0);
+  return out.toDataURL('image/png');
+}
+const account = {
+  title: 'Налог', form: true, load: config,
+  ready(root, { account: a }) {
+    Object.assign(pad, { el: root.querySelector('#pad'), changed: false, at: null });
+    for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) pad.el.addEventListener(t, pen);
+    root.querySelector('#slika').addEventListener('change', (e) => { const [f] = e.target.files, b = root.querySelector('[data-do="photo"]'); e.target.value = ''; if (f) act(b, () => place(f, true)); });
+    if (a.signature) fetch('/api/signature').then((r) => r.blob()).then((b) => place(b)).catch(() => {});
+  },
+  do: {
+    wipe: () => { ink().clearRect(0, 0, pad.el.width, pad.el.height); pad.changed = true; },
+    photo: () => document.getElementById('slika').click(),
+    save: (b) => act(b, async () => {
+      await edit([{ path: ['account', 'name'], value: val('name').value.trim() }, ...state.locations.filter((l) => l.known).flatMap((l) => [
+        { path: ['locations', l.id, 'isp', 'customer_number'], value: val(`number-${l.id}`).value.trim() || null }, { path: ['locations', l.id, 'town'], value: val(`town-${l.id}`).value.trim() || null }])]);
+      if (pad.changed) { await api('signature', { PNG: signed() }); pad.changed = false; }
+      await reload();
+    }, 'Сачувано'),
+  },
+  view({ account: a }) {
+    const list = state.locations.filter((l) => l.known);
+    return html`${top1('Налог', html`<a class="btn" href="/izvoz">Извоз</a>`)}
+<div class="cells"><section class="panel"><h2>Корисник</h2>
+${field('ime', 'Име и презиме', html`<input class="input" id="ime" name="name" type="text" autocomplete="name" value="${a.name}">`)}
+<p class="label">Име и број корисника су они са рачуна или из уговора са провајдером. Уписују се у извештај.</p>
+${list.length > 0 && table('t--form', [['Локација', 20], ['Провајдер', 24], ['Број корисника', 28], ['Место потписа', 28]],
+      list.map((l) => html`<tr><th scope="row">${l.name}</th><td>${l.ispName || l.org || '–'}</td><td>${input(`number-${l.id}`, `Број корисника, ${l.name}`, a.places[l.id]?.number, '', 'measured')}</td><td>${input(`town-${l.id}`, `Место потписа, ${l.name}`, a.places[l.id]?.town, l.name)}</td></tr>`))}</section>
+<section class="panel"><div class="head"><h2>Потпис</h2><div class="row"><button type="button" class="btn" data-do="wipe">Обриши</button><button type="button" class="btn" data-do="photo">Учитај слику</button><input type="file" id="slika" accept="image/*" hidden></div></div>
+<canvas class="pad" id="pad" width="1200" height="400" role="img" aria-label="Поље за потпис"></canvas>
+<p class="label">Потпиши се мишем или прстом, или учитај слику потписа на белом папиру.</p></section></div>`;
+  },
+};
+
 const places = {
   title: 'Локације', form: true, load: config,
   do: { save: (b) => saving(b, () => state.locations.filter((l) => l.known).flatMap((l) => [{ path: ['locations', l.id, 'name'], value: val(`loc-${l.id}`).value.trim() || l.id }, { path: ['locations', l.id, 'isp', 'name'], value: val(`isp-${l.id}`).value.trim() || 'auto' }])) },
@@ -224,7 +355,7 @@ const targetRow = (t = {}) => html`<tr data-target><td>${input('t-name', 'Наз
 const targets = {
   title: 'Циљеви', form: true, load: config,
   do: {
-    add: () => { document.querySelector('#body tbody').insertAdjacentHTML('beforeend', targetRow().s); document.querySelector('#body [data-target]:last-child input').focus(); },
+    add: () => { document.querySelector('#body tbody').insertAdjacentHTML('beforeend', targetRow().s); label(document.getElementById('body')); document.querySelector('#body [data-target]:last-child input').focus(); },
     drop: (b) => b.closest('tr').remove(),
     save: (b) => saving(b, () => [{ path: ['targets'], value: [...document.querySelectorAll('[data-target]')].map((r) => { const x = { name: r.querySelector('[name="t-name"]').value.trim(), ping: r.querySelector('[name="t-ping"]').value.trim() }; if (r.querySelector('[type="radio"]').checked) x.home = true; return x; }) }]),
   },
@@ -252,12 +383,12 @@ const alerts = {
     test: (b) => act(b, () => api('gotify/test', {}), 'Послато'),
   },
   view: ({ alerts: a }) => html`${top1('Обавештења', html`<button type="button" class="btn" data-do="test"${state.gotify.ready ? '' : html` disabled`}>Пошаљи пробно</button>`)}
-<section class="panel panel--form"><h2>Gotify</h2>
+<div class="cells"><section class="panel"><h2>Gotify</h2>
 ${field('gu', 'Адреса', html`<input class="input" id="gu" name="url" type="url" autocomplete="off" placeholder="https://" value="${a.url}">`)}
 ${field('gt', 'Токен', html`<input class="input" id="gt" name="token" type="password" autocomplete="off" placeholder="${state.gotify.token ? 'уписан' : ''}">`)}
 ${field('ra', 'Најчешће на сваких', unit('gap', 'Најчешће на сваких', a.cooldown, 'мин'))}</section>
-<section class="panel panel--form"><h2>Поруке</h2>${table('t--form', [['Порука', 29], ['Укључена', 14], ['Преко', 19], ['Јачина', 16], ['На телефону', 22]],
-    KINDS.map(([k, name]) => { const m = a.messages[k]; return html`<tr><th scope="row">${name}</th><td>${check(`on-${k}`, `Укључена, ${name}`, m.enabled)}</td><td>${k === 'packet_loss' && unit('above', 'Губитак преко', num(m.above, m.above % 1 ? 1 : 0), '%')}</td><td><input class="input measured level" name="level-${k}" type="number" min="0" max="10" aria-label="Јачина од 0 до 10, ${name}" value="${m.priority}"></td><td data-loud>${loud(m.priority)}</td></tr>`; }))}</section>`,
+<section class="panel"><h2>Поруке</h2>${table('t--form', [['Порука', 29], ['Укључена', 14], ['Преко', 19], ['Јачина', 16], ['На телефону', 22]],
+    KINDS.map(([k, name]) => { const m = a.messages[k]; return html`<tr><th scope="row">${name}</th><td>${check(`on-${k}`, `Укључена, ${name}`, m.enabled)}</td><td>${k === 'packet_loss' && unit('above', 'Губитак преко', num(m.above, m.above % 1 ? 1 : 0), '%')}</td><td><input class="input measured level" name="level-${k}" type="number" min="0" max="10" aria-label="Јачина од 0 до 10, ${name}" value="${m.priority}"></td><td data-loud>${loud(m.priority)}</td></tr>`; }))}</section></div>`,
 };
 
 const planOps = (path, id) => {
@@ -289,10 +420,10 @@ const gamemode = {
   title: 'Gamemode', form: true, load: config,
   do: { save: (b) => saving(b, () => [{ path: ['gamemode', 'programs'], value: val('programs').value.split('\n').map((x) => x.trim()).filter(Boolean) }]) },
   view: ({ programs }) => html`${top1('Gamemode')}
-<section class="panel panel--form"><p>Док траје, Iris мери само пинг и губитак: без Speedtest-а и ажурирања, са што мање ресурса.</p>
+<div class="cells"><section class="panel"><p>Док траје, Iris мери само пинг и губитак: без Speedtest-а и ажурирања, са што мање ресурса.</p>
 ${field('pr', 'Укључује се кад ради', html`<textarea class="input measured lines" id="pr" name="programs" spellcheck="false">${programs.join('\n')}</textarea>`)}
 <p class="label">Један програм по реду. Ручно се укључује на Iris икони поред сата или са ${mono('iris gamemode on')}.</p></section>
-<section class="panel panel--form"><h2>Сада</h2>${table('', [['Уређај', 60], ['Gamemode', 40]], state.devices.filter((d) => !d.argus).map((d) => html`<tr><th scope="row">${who(d.id)}</th><td>${!d.online ? 'не јавља се' : d.game ? 'укључен' : 'искључен'}</td></tr>`))}</section>`,
+<section class="panel"><h2>Сада</h2>${table('', [['Уређај', 60], ['Gamemode', 40]], state.devices.filter((d) => !d.argus).map((d) => html`<tr><th scope="row">${who(d.id)}</th><td>${!d.online ? 'не јавља се' : d.game ? 'укључен' : 'искључен'}</td></tr>`))}</section></div>`,
 };
 
 const updates = {
@@ -311,11 +442,11 @@ const updates = {
     const u = state.update, dev0 = state.version === 'dev';
     const now = u.newer ? `Доступна је ${u.latest}.` : u.problem ? `${u.problem[0].toUpperCase()}${u.problem.slice(1)}.` : u.checked ? 'Најновија верзија.' : 'Још није проверено.';
     return html`<div data-says class="stack"><div class="head"><h1>Ажурирање</h1><span class="said" role="status"></span></div>
-<section class="panel panel--form"><div class="head"><h2>Argus ${mono(state.version)}</h2><div class="row"><button type="button" class="btn" data-do="check"${dev0 ? html` disabled` : ''}>Провери</button>${u.newer && html`<button type="button" class="btn btn--primary" data-do="argus">Ажурирај</button>`}</div></div>
+<div class="cells"><section class="panel"><div class="head"><h2>Argus ${mono(state.version)}</h2><div class="row"><button type="button" class="btn" data-do="check"${dev0 ? html` disabled` : ''}>Провери</button>${u.newer && html`<button type="button" class="btn btn--primary" data-do="argus">Ажурирај</button>`}</div></div>
 <p>${now}${u.checked ? html` <span class="label">Проверено ${when(u.checked)}.</span>` : ''}</p>${u.bad && html`<p class="bad">Верзија ${u.bad} није могла да се покрене, па је враћена претходна.</p>`}
 ${field('ua', 'Ажурирај сам', html`<input class="check" id="ua" name="argus_auto" type="checkbox"${c.autoArgus ? html` checked` : ''}>`)}</section>
-<section class="panel panel--form"><h2>Iris</h2>${table('t--form', [['Уређај', 40], ['Верзија', 30], ['', 30, 1]], state.devices.filter((d) => !d.argus).map((d) => html`<tr><th scope="row">${who(d.id)}</th><td class="measured">${d.version || '–'}</td><td class="num">${!d.outdated ? 'најновија' : !d.online ? 'чим се јави' : d.game ? 'после Gamemode-а' : html`<button type="button" class="btn" data-do="iris" data-dev="${d.id}">Ажурирај на ${state.version}</button>`}</td></tr>`))}
-${field('ui', 'Ажурирај сам', html`<input class="check" id="ui" name="iris_auto" type="checkbox"${c.autoIris ? html` checked` : ''}>`)}<p class="label">Iris добија нову верзију од Argus-а.</p></section></div>`;
+<section class="panel"><h2>Iris</h2>${table('t--form', [['Уређај', 40], ['Верзија', 30], ['', 30, 1]], state.devices.filter((d) => !d.argus).map((d) => html`<tr><th scope="row">${who(d.id)}</th><td class="measured">${d.version || '–'}</td><td class="num">${!d.outdated ? 'најновија' : !d.online ? 'чим се јави' : d.game ? 'после Gamemode-а' : html`<button type="button" class="btn" data-do="iris" data-dev="${d.id}">Ажурирај на ${state.version}</button>`}</td></tr>`))}
+${field('ui', 'Ажурирај сам', html`<input class="check" id="ui" name="iris_auto" type="checkbox"${c.autoIris ? html` checked` : ''}>`)}<p class="label">Iris добија нову верзију од Argus-а.</p></section></div></div>`;
   },
 };
 
@@ -355,7 +486,7 @@ const add = {
   command() {
     const sys = document.querySelector('#body [data-system][aria-pressed="true"]').dataset, box = document.getElementById('cmd');
     box.innerHTML = !code ? html`<p class="label">Прво упиши назив.</p>`.s : html`<div class="row"><code class="cmd" id="kom">${code.install[sys.system]}</code><button type="button" class="btn" data-do="copy" data-from="kom">Копирај</button></div>
-<p class="label">Покрени је у терминалу новог уређаја. Сама преузима, инсталира и повезује Iris.</p>
+<p class="label">Покрени је ${sys.system === 'windows' ? 'у PowerShell-у' : 'у терминалу'} новог уређаја. Сама преузима, инсталира и повезује Iris.</p>
 <details class="hand"><summary>Ручно</summary><div class="stack stack--sm"><div class="row"><a class="btn" href="/iris/${sys.file}" download>Преузми</a><span class="label measured">${sys.file}</span></div><div class="row"><code class="cmd" id="rucno">${code.command}</code><button type="button" class="btn" data-do="copy" data-from="rucno">Копирај</button></div></div></details>`.s;
   },
   wait() {
@@ -384,17 +515,18 @@ ${step('Потврда', html`<div class="row" id="ok"><p class="label">Нови
 // ---------- about ----------
 const about = {
   title: 'О Panoptikon-у', load: async () => ({}),
-  view: () => html`<div class="head"><h1>О Panoptikon-у</h1><span class="label measured">${state.version}</span></div>
-<section class="panel"><h2>Чему служи</h2><p>Panoptikon сваке секунде мери пинг и губитак пакета на твојим рачунарима. Бележи кад се пакети губе и где: у кући, код провајдера или даље. Од тога прави извештај који може да се пошаље провајдеру.</p></section>
-<section class="panel"><h2>Имена</h2><dl class="names">
-<dt>Panoptikon</dt><dd>Зграда коју је крајем 18. века замислио Џереми Бентам: из једне куле у средини види се свака просторија. Име је од грчких речи за „све“ и „видети“.</dd>
-<dt>Argus</dt><dd>Аргус Паноптес, „онај који све види“, див са сто очију из грчких митова. Никад није затварао све одједном. Овде је сервер: чува сва мерења и показује их.</dd>
-<dt>Iris</dt><dd>Ирида, богиња дуге и гласница богова. Овде је програм на сваком рачунару, који своја мерења носи Аргусу.</dd></dl></section>
-<section class="panel"><h2>Аутор</h2><p>${state.update.latest ? html`<a href="https://github.com/crnobog69/panoptikon" target="_blank" rel="noopener">crnobog69</a>` : 'crnobog69'}</p></section>`,
+  view: () => html`<header class="head about-top"><div class="lockup">${LOGO}<div><h1>Panoptikon</h1><p lang="en">It never sleeps, the Panoptikon. It is watching, watching.</p></div></div><span class="label measured">${state.version}</span></header>
+<div class="cells"><section class="panel"><h2>О систему</h2><p>Panoptikon непрекидно прати квалитет интернет везе на свим повезаним уређајима. Сваке секунде мери пинг и губитак пакета, редовно проверава брзину и бележи сваки прекид. За сваки проблем показује где је настао: у кућној мрежи, код провајдера или даље на интернету. Из прикупљених мерења саставља извештај који се може приложити уз пријаву провајдеру.</p></section>
+<section class="panel"><h2>Порекло имена</h2><dl class="names">
+<dt>Panoptikon</dt><dd>Паноптикон је грађевина коју је крајем 18. века замислио енглески филозоф Џереми Бентам: из средишње куле могу се надзирати све просторије. Назив потиче од грчких речи <span lang="grc">πᾶν</span>, „све“, и <span lang="grc">ὀπτικός</span>, „који се тиче вида“.</dd>
+<dt>Argus</dt><dd>Аргус Паноптес, „свевидећи“, био је стооки див из грчке митологије. Док су једне очи спавале, друге су остајале отворене. Његово име носи сервер, који прикупља, чува и приказује сва мерења.</dd>
+<dt>Iris</dt><dd>Ирида је богиња дуге и гласница олимпских богова. Њено име носи клијент, програм који ради на сваком уређају и своја мерења доставља Аргусу.</dd></dl></section>
+<section class="panel"><h2>Аутор</h2><div class="author"><img src="/crnobog69.jpg" alt="" width="64" height="64"><div><p><a href="https://github.com/crnobog69" target="_blank" rel="noopener">crnobog69</a></p><p class="label">власник CRNBG, <a href="https://crnbg.org" target="_blank" rel="noopener">crnbg.org</a></p></div></div>
+<p><a href="https://github.com/crnobog69/panoptikon" target="_blank" rel="noopener">Изворни код на GitHub-у</a></p></section></div>`,
 };
 
-export const settings = [['/podesavanja/uredjaji', 'Уређаји'], ['/podesavanja/lokacije', 'Локације'], ['/podesavanja/ciljevi', 'Циљеви'], ['/podesavanja/obavestenja', 'Обавештења'], ['/podesavanja/speedtest', 'Speedtest'], ['/podesavanja/gamemode', 'Gamemode'], ['/podesavanja/azuriranje', 'Ажурирање'], ['/podesavanja/config', 'config.json']];
+export const settings = [['/podesavanja/nalog', 'Налог'], ['/podesavanja/uredjaji', 'Уређаји'], ['/podesavanja/lokacije', 'Локације'], ['/podesavanja/ciljevi', 'Циљеви'], ['/podesavanja/obavestenja', 'Обавештења'], ['/podesavanja/speedtest', 'Speedtest'], ['/podesavanja/gamemode', 'Gamemode'], ['/podesavanja/azuriranje', 'Ажурирање'], ['/podesavanja/config', 'config.json']];
 export const pages = {
   '/': home, '/ping': ping, '/dogadjaji': events, '/speedtest': speedtest, '/saobracaj': traffic, '/izvoz': exporting, '/dodaj': add, '/o-panoptikonu': about,
-  '/podesavanja/uredjaji': devices, '/podesavanja/lokacije': places, '/podesavanja/ciljevi': targets, '/podesavanja/obavestenja': alerts, '/podesavanja/speedtest': schedule, '/podesavanja/gamemode': gamemode, '/podesavanja/azuriranje': updates, '/podesavanja/config': configFile,
+  '/podesavanja/nalog': account, '/podesavanja/uredjaji': devices, '/podesavanja/lokacije': places, '/podesavanja/ciljevi': targets, '/podesavanja/obavestenja': alerts, '/podesavanja/speedtest': schedule, '/podesavanja/gamemode': gamemode, '/podesavanja/azuriranje': updates, '/podesavanja/config': configFile,
 };

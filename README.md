@@ -1,4 +1,11 @@
-# Panoptikon
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-white.svg">
+    <img src="docs/logo-black.svg" alt="Panoptikon" width="90" height="120">
+  </picture>
+</p>
+
+<h1 align="center">Panoptikon</h1>
 
 Сваке секунде мери пинг и губитак пакета, памти кад се пакети губе и где: у кући, код провајдера или даље. Од тога прави извештај за провајдера.
 
@@ -25,8 +32,8 @@ docker compose up -d
 На страни Argus-а: Подешавања, Уређаји, Додај уређај. Упиши назив и добијаш једну команду за терминал новог уређаја. Она преузме, инсталира и повеже Iris:
 
 ```sh
-powershell -c "irm http://100.101.102.103:7373/iris/windows/20261221-1448 | iex"  # Windows
-curl -fsS http://100.101.102.103:7373/iris/linux/20261221-1448 | sh               # Linux
+irm http://100.101.102.103:7373/iris/windows/20261221-1448 | iex     # Windows, у PowerShell-у
+curl -fsS http://100.101.102.103:7373/iris/linux/20261221-1448 | sh  # Linux
 ```
 
 Може и ручно: преузми инсталацију са исте стране, па `iris connect 20261221-1448-100.101.102.103`.
@@ -48,8 +55,9 @@ iris update               # одмах узми нову верзију
 | Поље | Значење |
 | --- | --- |
 | `devices.<id>` | `name` је назив на страни, `color` је `blue`, `amber`, `violet`, `pink` или `teal`. `id` је име рачунара и не мења се. |
-| `locations.<id>` | `name`, `routers` (листа MAC адреса рутера) и `isp`. Уређај је на локацији чији рутер види. |
-| `locations.<id>.isp` | `name` и `ping`, оба могу да буду `"auto"`. `ping` је адреса провајдера која одговара на пинг. |
+| `account.name` | име корисника за извештај. Потпис је слика `data/signature.png`, поставља се на страни Налог. |
+| `locations.<id>` | `name`, `routers` (листа MAC адреса рутера), `town` (место потписа у извештају) и `isp`. Уређај је на локацији чији рутер види. |
+| `locations.<id>.isp` | `name` и `ping`, оба могу да буду `"auto"`. `ping` је адреса провајдера која одговара на пинг. `customer_number` је број корисника код тог провајдера. |
 | `targets[]` | `name` и `ping` (IPv4 адреса). `"home": true` је онај са почетне стране. |
 | `speedtest.schedule` | `"together"`: сви по распореду `together`. `"per_device"`: сваки по свом у `per_device.<id>`, а ко га нема, по распореду `together`. |
 | распоред | `enabled`, `every_hours`, `start_at` (`"07:30"`), `skip_during_gamemode` |

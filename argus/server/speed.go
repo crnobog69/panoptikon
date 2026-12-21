@@ -26,6 +26,7 @@ type job struct {
 	router  int64
 	started time.Time
 	sent    bool // Iris has been told
+	live    wire.Live
 }
 
 // due is the latest moment at or before now when the plan wanted a test; next is the one after.
@@ -125,13 +126,25 @@ func (s *Server) turn(now time.Time) {
 		}
 		go func() {
 			start := time.Now()
-			r, err := probe.SpeedTest(context.Background())
+			r, err := probe.SpeedTest(context.Background(), func(l wire.Live) { s.speedLive(j.dev, j.ticket, l) })
 			out := wire.Speed{ID: j.ticket, T: start.Unix(), Down: r.Down, Up: r.Up, Ping: r.Ping, PingDown: r.PingDown, PingUp: r.PingUp}
 			if err != nil {
 				out.Error = err.Error()
 			}
 			s.speedDone(j.dev, out)
 		}()
+	}
+}
+
+// speedLive keeps the latest word from a running test.
+func (s *Server) speedLive(dev int64, ticket string, l wire.Live) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.jobs {
+		if j.dev == dev && j.ticket == ticket {
+			l.ID = ""
+			j.live = l
+		}
 	}
 }
 

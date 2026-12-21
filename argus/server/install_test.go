@@ -58,6 +58,16 @@ func TestInstallCommand(t *testing.T) {
 		t.Errorf("unknown code: %q", b)
 	}
 
+	st.db.Exec(`UPDATE enroll SET state='ok' WHERE code=?`, code)
+	if b := get("/iris/linux/" + code); !strings.Contains(b, "већ искоришћена") {
+		t.Errorf("used code: %q", b)
+	}
+	st.db.Exec(`UPDATE enroll SET state='new',created=? WHERE code=?`, time.Now().Add(-codeLife-time.Minute).Unix(), code)
+	if b := get("/iris/windows/" + code); !strings.Contains(b, "истекла") {
+		t.Errorf("old code: %q", b)
+	}
+	st.db.Exec(`UPDATE enroll SET created=? WHERE code=?`, time.Now().Unix(), code)
+
 	note := filepath.Join(t.TempDir(), "connected.txt")
 	t.Setenv("NOTE", note)
 	var out []byte
@@ -65,9 +75,17 @@ func TestInstallCommand(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		fakeSetup(t, filepath.Join(dir, "iris-setup.exe"))
 		t.Setenv("IRIS_DIR", t.TempDir())
-		file := filepath.Join(t.TempDir(), "run.cmd") // cmd.exe reads the line just as it was pasted
-		os.WriteFile(file, []byte("@"+line["windows"].(string)+"\r\n"), 0o644)
-		out, err = exec.Command("cmd.exe", "/c", file).CombinedOutput()
+		// the script, not the line that fetches it: Defender takes a program that starts
+		// PowerShell to fetch and run something for a trojan
+		if want := "irm " + web.URL + "/iris/windows/" + code + " | iex"; line["windows"] != want {
+			t.Errorf("command is %q, want %q", line["windows"], want)
+		}
+		if b, _ := exec.Command("powershell.exe", "-NoProfile", "-Command", "Get-ExecutionPolicy").Output(); strings.TrimSpace(string(b)) == "Restricted" {
+			t.Skip("this Windows does not run script files; GitHub's does")
+		}
+		file := filepath.Join(t.TempDir(), "install.ps1")
+		os.WriteFile(file, []byte("\ufeff"+get("/iris/windows/"+code)), 0o644)
+		out, err = exec.Command("powershell.exe", "-NoProfile", "-File", file).CombinedOutput()
 	} else {
 		fakePackage(t, filepath.Join(dir, "iris-linux.tar.gz"))
 		out, err = exec.Command("sh", "-c", line["linux"].(string)).CombinedOutput()
@@ -76,15 +94,6 @@ func TestInstallCommand(t *testing.T) {
 	want := code + "-" + u.Host
 	if got := strings.TrimSpace(string(b)); err != nil || got != want {
 		t.Fatalf("connected with %q, want %q (%v)\n%s", got, want, err, out)
-	}
-
-	st.db.Exec(`UPDATE enroll SET state='ok' WHERE code=?`, code)
-	if b := get("/iris/linux/" + code); !strings.Contains(b, "већ искоришћена") {
-		t.Errorf("used code: %q", b)
-	}
-	st.db.Exec(`UPDATE enroll SET state='new',created=? WHERE code=?`, time.Now().Add(-codeLife-time.Minute).Unix(), code)
-	if b := get("/iris/windows/" + code); !strings.Contains(b, "истекла") {
-		t.Errorf("old code: %q", b)
 	}
 }
 

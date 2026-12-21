@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/signal"
 	"strings"
@@ -13,16 +15,29 @@ import (
 
 	"panoptikon/iris/client"
 	"panoptikon/shared/update"
+	"panoptikon/shared/wire"
 )
 
-const help = `Iris мери интернет на овом рачунару и шаље податке Argus-у.
+var commands = [][2]string{
+	{"connect <код>", "повежи са Argus-ом (код је на страни Додај уређај)"},
+	{"status", "шта Iris сада ради"},
+	{"gamemode auto|on|off", "сам кад се игра покрене, укључен, искључен"},
+	{"update", "ажурирај одмах"},
+	{"run", "мери у овом прозору (на Linux-у то ради systemd)"},
+	{"version", "која је верзија"},
+}
 
-  iris connect <код>            повежи са Argus-ом (код је на страни Додај уређај)
-  iris status                   шта Iris сада ради
-  iris gamemode auto|on|off     сам кад се игра покрене, укључен, искључен
-  iris update                   ажурирај одмах
-  iris run                      мери у овом прозору (на Linux-у то ради systemd)
-  iris version`
+func help() {
+	out.logo(client.Version)
+	out.line("Iris мери интернет на овом рачунару и шаље податке Argus-у.")
+	out.line("")
+	for i, c := range commands {
+		out.line(out.paint(gray, "iris ") + out.paint(rainbow[i*2], fmt.Sprintf("%-23s", c[0])) + c[1])
+	}
+	if out.live {
+		out.line("")
+	}
+}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -39,31 +54,45 @@ func main() {
 	case "update":
 		err = updateNow(ctx)
 	case "run":
-		i := &client.Iris{Quit: stop}
-		err = i.Run(ctx)
+		err = run(ctx, stop)
 	case "version":
 		fmt.Println(client.Version)
 	case "", "help", "-h", "--help":
-		fmt.Println(help)
+		help()
 	default:
-		fmt.Println(help)
+		help()
 		os.Exit(2)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		if errors.Is(err, context.Canceled) {
+			err = errors.New("Прекинуто.")
+		}
+		bad.line(bad.state(red, err.Error()))
 		os.Exit(1)
 	}
 }
 
+func run(ctx context.Context, stop func()) error {
+	s, _ := client.LoadStatus()
+	if l, ok := client.LoadLink(); out.live && ok && !s.Fresh() {
+		out.logo(client.Version)
+		out.line(out.state(green, "Мерим и шаљем на "+l.Server+". Ctrl+C прекида."))
+	}
+	i := &client.Iris{Quit: stop}
+	return i.Run(ctx)
+}
+
 func connect(ctx context.Context, code string) error {
 	if code == "" {
-		return fmt.Errorf("недостаје код, на пример: iris connect 20261220-2244-100.101.102.103")
+		return errors.New("недостаје код, на пример: iris connect 20261220-2244-100.101.102.103")
 	}
-	name, err := client.Connect(ctx, code, func(s string) { fmt.Println(s) })
+	w := out.wait("Јављам се Argus-у…")
+	name, err := client.Connect(ctx, code, func(server string) { w.say("Потврди овај уређај на http://" + server + "/dodaj") })
+	w.stop()
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Повезано. Овај уређај је у Argus-у: %s\n", name)
+	out.line(out.state(green, "Повезано. Овај уређај је у Argus-у: "+out.bold(name)))
 	if s, ok := client.LoadStatus(); !ok || !s.Fresh() {
 		start()
 	}
@@ -73,87 +102,159 @@ func connect(ctx context.Context, code string) error {
 var modes = map[string]string{"auto": "сам, кад се игра покрене", "on": "укључен", "off": "искључен"}
 
 func gamemode(m string) error {
-	if modes[m] == "" {
-		return fmt.Errorf("iris gamemode auto, on или off (сада: %s)", modes[client.LoadControl().Gamemode])
-	}
 	c := client.LoadControl()
-	c.Gamemode = m
-	if err := client.SaveControl(c); err != nil {
-		return err
+	switch {
+	case m == "":
+		m = c.Gamemode
+		defer out.line("Промени са: iris gamemode auto, on или off")
+	case modes[m] == "":
+		return errors.New("може само: iris gamemode auto, on или off")
+	default:
+		c.Gamemode = m
+		if err := client.SaveControl(c); err != nil {
+			return err
+		}
 	}
-	fmt.Println("Gamemode: " + modes[m])
+	out.line(out.state(map[string]int{"auto": amber, "on": green, "off": gray}[m], "Gamemode: "+out.bold(modes[m])))
 	return nil
+}
+
+// ago says how long it has been, as long as that is easier to read than the time itself.
+func ago(t time.Time) string {
+	switch d := time.Since(t); {
+	case d < time.Minute:
+		return fmt.Sprintf("пре %d с", max(int(d.Seconds()), 0))
+	case d < time.Hour:
+		return fmt.Sprintf("пре %d мин", int(d.Minutes()))
+	}
+	return t.Format("02.01.2006. 15:04:05")
 }
 
 func status() {
 	l, linked := client.LoadLink()
 	s, _ := client.LoadStatus()
-	row := func(k, v string) { fmt.Printf("%-18s%s\n", k, v) }
-	row("Верзија", client.Version)
+	out.logo(client.Version)
+	if !out.live {
+		out.row("Верзија", client.Version)
+	}
 	switch {
 	case !linked:
-		row("Argus", "није повезан, покрени iris connect <код>")
+		out.row("Argus", out.state(gray, "није повезан, покрени iris connect <код>"))
 	case !s.Fresh():
-		row("Argus", l.Server)
-		row("Мерење", "Iris не ради")
-		return
+		out.row("Argus", l.Server)
+		out.row("Мерење", out.state(red, "Iris не ради"))
 	case s.Error != "":
-		row("Argus", l.Server+", "+s.Error)
+		out.row("Argus", out.state(red, l.Server+", "+s.Error))
 	default:
-		row("Argus", l.Server+", повезан")
+		out.row("Argus", out.state(green, l.Server+", повезан"))
 	}
-	if s.Sent > 0 {
-		row("Последње слање", time.Unix(s.Sent, 0).Format("02.01.2006. 15:04:05"))
+	if linked && s.Fresh() {
+		if s.Orders.Name != "" {
+			out.row("Уређај", s.Orders.Name)
+		}
+		if s.Sent > 0 {
+			out.row("Последње слање", ago(time.Unix(s.Sent, 0)))
+		}
+		if s.Waiting > 6 {
+			out.row("Чека слање", out.paint(amber, fmt.Sprintf("%d мин мерења", s.Waiting/6)))
+		}
+		if update.Newer(s.Orders.Version, client.Version) {
+			out.row("Нова верзија", out.paint(amber, s.Orders.Version)+", покрени iris update")
+		}
+		on, c := "искључен", gray
+		if s.Gamemode {
+			on, c = "укључен", green
+		}
+		if m := client.LoadControl().Gamemode; m == "auto" {
+			on += " (сам се укључује: " + strings.Join(s.Orders.Programs, ", ") + ")"
+		}
+		out.row("Gamemode", out.state(c, on))
+		pings(s)
 	}
-	if s.Waiting > 6 {
-		row("Чека слање", fmt.Sprintf("%d мин мерења", s.Waiting/6))
+	if out.live {
+		out.line("")
 	}
-	on := "искључен"
-	if s.Gamemode {
-		on = "укључен"
+}
+
+// pings shows the last ten seconds, target by target.
+func pings(s client.Status) {
+	names := map[string]string{wire.KeyRouter: "Рутер", wire.KeyISP: "Провајдер"}
+	for _, t := range s.Orders.Targets {
+		names[t.Key] = t.Name
 	}
-	if m := client.LoadControl().Gamemode; m == "auto" {
-		on += " (сам се укључује: " + strings.Join(s.Orders.Programs, ", ") + ")"
+	for i, r := range s.Rows {
+		if i == 0 {
+			out.line("")
+		}
+		n := names[r.Key]
+		if n == "" {
+			n = r.Key
+		}
+		ping := "–"
+		if r.Lost < r.Sent {
+			ping = number(r.Avg) + " ms"
+		}
+		loss, c := "без губитка", green
+		if r.Lost > 0 {
+			loss, c = fmt.Sprintf("изгубљено %d од %d", r.Lost, r.Sent), red
+		}
+		out.row(n, out.bold(fmt.Sprintf("%-10s", ping))+out.state(c, loss))
 	}
-	row("Gamemode", on)
+}
+
+// number writes small values with one decimal, as the web page does.
+func number(f float64) string {
+	if f >= 10 {
+		return fmt.Sprint(math.Round(f))
+	}
+	return strings.Replace(fmt.Sprintf("%.1f", f), ".", ",", 1)
 }
 
 func updateNow(ctx context.Context) error {
 	if _, ok := client.LoadLink(); !ok {
-		return fmt.Errorf("Iris није повезан са Argus-ом, а нова верзија стиже од њега")
+		return errors.New("Iris није повезан са Argus-ом, а нова верзија стиже од њега")
 	}
 	s, _ := client.LoadStatus()
 	switch {
 	case !s.Fresh():
-		return fmt.Errorf("Iris не ради, па не може да се ажурира")
+		return errors.New("Iris не ради, па не може да се ажурира")
 	case s.Error != "":
-		return fmt.Errorf("%s", s.Error)
+		return errors.New(s.Error)
 	case !update.Newer(s.Orders.Version, client.Version):
-		fmt.Println("Већ је најновија верзија, " + client.Version)
+		out.line(out.state(green, "Већ је најновија верзија, "+out.bold(client.Version)))
 		return nil
 	case s.Gamemode:
-		fmt.Println("Gamemode је укључен. Ажурирам чим се искључи.")
+		out.line(out.state(amber, "Gamemode је укључен. Ажурирам чим се искључи."))
 	}
 	c := client.LoadControl()
 	c.Update = true
 	if err := client.SaveControl(c); err != nil || s.Gamemode {
 		return err
 	}
-	fmt.Println("Ажурирам на " + s.Orders.Version + "…")
+	w := out.wait("Ажурирам на " + s.Orders.Version + "…")
+	err := updated(ctx, s)
+	w.stop()
+	if err == nil {
+		out.line(out.state(green, "Готово, сада је "+out.bold(s.Orders.Version)))
+	}
+	return err
+}
+
+// updated waits until the new Iris speaks up.
+func updated(ctx context.Context, s client.Status) error {
 	for range 90 {
 		select {
 		case <-ctx.Done():
-			return nil
+			return ctx.Err()
 		case <-time.After(time.Second):
 		}
 		n, _ := client.LoadStatus()
 		if n.Fresh() && n.Version == s.Orders.Version {
-			fmt.Println("Готово.")
 			return nil
 		}
 		if n.Error != "" && n.Time > s.Time {
-			return fmt.Errorf("%s", n.Error)
+			return errors.New(n.Error)
 		}
 	}
-	return fmt.Errorf("траје дуже него обично, провери са: iris status")
+	return errors.New("траје дуже него обично, провери са: iris status")
 }

@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Port is where Argus listens unless told otherwise; the connect code leaves it out then.
@@ -23,6 +24,7 @@ const (
 type Target struct {
 	Key  string `json:"key"`
 	Addr string `json:"addr"`
+	Name string `json:"name,omitempty"`
 }
 
 // Row is one target during one slot.
@@ -72,6 +74,20 @@ type Speed struct {
 	PingUp   float64 `json:"ping_up,omitempty"`
 	Error    string  `json:"error,omitempty"`
 }
+
+// Live is a speed test that is still running, for the page to follow.
+type Live struct {
+	ID    string    `json:"id,omitempty"`
+	Phase string    `json:"phase"` // ping, down, up
+	Ping  float64   `json:"ping,omitempty"`
+	Down  float64   `json:"down,omitempty"` // Mbit/s now; once its phase is over, the result
+	Up    float64   `json:"up,omitempty"`
+	Downs []float64 `json:"downs,omitempty"` // the same, every LiveStep since the phase began
+	Ups   []float64 `json:"ups,omitempty"`
+}
+
+// LiveStep is the time between two points of a running speed test.
+const LiveStep = 250 * time.Millisecond
 
 // Report is sent by Iris; Orders is the answer.
 type Report struct {

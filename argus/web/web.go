@@ -3,5 +3,5 @@ package web
 
 import "embed"
 
-//go:embed index.html app.js pages.js argus.css logo.svg fonts
+//go:embed index.html app.js pages.js argus.css logo.svg crnobog69.jpg fonts
 var Files embed.FS

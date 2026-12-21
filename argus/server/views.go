@@ -410,6 +410,24 @@ func (s *Server) apiSpeed(r *http.Request) (any, error) {
 	return out, nil
 }
 
+// apiSpeedLive is asked a few times a second while a test runs.
+func (s *Server) apiSpeedLive(r *http.Request) (any, error) {
+	d, err := s.known(r.FormValue("dev"))
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.jobs {
+		if j.dev == d.n && !j.started.IsZero() {
+			return M{"job": "running", "live": j.live}, nil
+		} else if j.dev == d.n {
+			return M{"job": "waiting"}, nil
+		}
+	}
+	return M{}, nil
+}
+
 func (s *Server) apiSpeedRun(r *http.Request) (any, error) {
 	id := r.FormValue("dev")
 	d, err := s.known(id)

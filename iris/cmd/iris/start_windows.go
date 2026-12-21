@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +15,6 @@ func start() {
 	}
 	exe, _ := os.Executable()
 	if err := exec.Command(filepath.Join(filepath.Dir(exe), "iris-tray.exe")).Start(); err != nil {
-		fmt.Println("Iris не ради. Покрени iris-tray.exe.")
+		out.line(out.state(red, "Iris не ради. Покрени iris-tray.exe."))
 	}
 }

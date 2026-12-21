@@ -18,7 +18,8 @@ import (
 
 type exportWish struct {
 	From, To, Location, Where, Customer, Number string
-	MTR, Speedtest, Preview                     bool
+	Town, Signed                                string // where and when it was signed
+	MTR, Speedtest, Sign, Preview               bool
 }
 
 // extract is everything one export is made from.
@@ -240,6 +241,13 @@ func (s *Server) writePDF(x *extract, w io.Writer) error {
 			return err
 		}
 		r.SpeedNote = "Мерено преко speed.cloudflare.com."
+	}
+	r.Signed = short(x.wish.Town, 60)
+	if t, err := time.ParseInLocation("2006-01-02", x.wish.Signed, time.Local); err == nil {
+		r.Signed = strings.TrimPrefix(r.Signed+", "+t.Format(day), ", ")
+	}
+	if x.wish.Sign {
+		r.Signature = s.signature()
 	}
 	b, err := report.Write(r)
 	if err == nil {

@@ -1,12 +1,9 @@
 package main
 
-import (
-	"fmt"
-	"os/exec"
-)
+import "os/exec"
 
 func start() {
 	if exec.Command("systemctl", "--user", "restart", "iris").Run() != nil {
-		fmt.Println("Покрени мерење са: iris run")
+		out.line(out.state(amber, "Покрени мерење са: iris run"))
 	}
 }
