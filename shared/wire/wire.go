@@ -59,6 +59,7 @@ type Net struct {
 	ASN     string `json:"asn,omitempty"`
 	Org     string `json:"org,omitempty"`
 	Hop     string `json:"hop,omitempty"`
+	MAC     string `json:"mac,omitempty"` // of the adapter this machine uses
 }
 
 type Trace struct {
@@ -105,16 +106,26 @@ type Report struct {
 	Batches  []Batch `json:"batches,omitempty"`
 	Traces   []Trace `json:"traces,omitempty"`
 	Speed    []Speed `json:"speed,omitempty"`
+	Power    *Power  `json:"power,omitempty"`
+}
+
+// Power is what a machine says about being turned off from Argus.
+type Power struct {
+	Allowed bool   `json:"allowed"`         // its own user said yes, on the machine
+	Until   int64  `json:"until,omitempty"` // it goes off at this moment
+	Error   string `json:"error,omitempty"`
 }
 
 type Orders struct {
-	Name     string   `json:"name"`             // what the user calls this device
-	Targets  []Target `json:"targets"`          // besides the router and the provider
-	ISP      string   `json:"isp,omitempty"`    // address to use for the provider instead of the detected one
-	Programs []string `json:"programs"`         // Gamemode goes on while one of these runs
-	Speed    string   `json:"speed,omitempty"`  // run a speed test now and send it back with this id
-	Version  string   `json:"version"`          // the Iris this Argus carries
-	Update   bool     `json:"update,omitempty"` // install it now
+	Name     string   `json:"name"`               // what the user calls this device
+	Targets  []Target `json:"targets"`            // besides the router and the provider
+	ISP      string   `json:"isp,omitempty"`      // address to use for the provider instead of the detected one
+	Programs []string `json:"programs"`           // Gamemode goes on while one of these runs
+	Speed    string   `json:"speed,omitempty"`    // run a speed test now and send it back with this id
+	Version  string   `json:"version"`            // the Iris this Argus carries
+	Update   bool     `json:"update,omitempty"`   // install it now
+	TurnOff  bool     `json:"turn_off,omitempty"` // in a minute, if the machine allows it
+	KeepOn   bool     `json:"keep_on,omitempty"`  // forget the last TurnOff
 }
 
 type Connect struct {

@@ -226,6 +226,7 @@ func (s *Server) irisReport(w http.ResponseWriter, r *http.Request) {
 
 	c := s.cfg.current()
 	o := wire.Orders{Name: s.nameOf(id), Targets: c.wireTargets(), ISP: s.ispFor(p.Net.Router), Programs: c.Programs, Version: s.opt.Version}
+	s.powerReport(dev, p.Power, p.Net, &o)
 	s.mu.Lock()
 	for _, j := range s.jobs {
 		if j.dev == dev && !j.started.IsZero() && !j.sent {

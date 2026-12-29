@@ -82,6 +82,8 @@ type Link struct {
 type Control struct {
 	Gamemode string `json:"gamemode"` // auto, on, off
 	Update   bool   `json:"update,omitempty"`
+	PowerOff bool   `json:"power_off,omitempty"` // Argus may turn this machine off
+	KeepOn   bool   `json:"keep_on,omitempty"`   // stop the countdown
 }
 
 // Status is what the running Iris last knew. "iris status" prints it.
@@ -95,6 +97,7 @@ type Status struct {
 	Net      wire.Net    `json:"net"`
 	Rows     []wire.Row  `json:"rows,omitempty"` // the last ten seconds
 	Orders   wire.Orders `json:"orders"`
+	OffAt    int64       `json:"off_at,omitempty"`
 }
 
 func LoadLink() (l Link, ok bool) { return l, load("link.json", &l) == nil && l.Server != "" }
@@ -213,6 +216,7 @@ type Iris struct {
 	dirty bool
 	busy  bool // a speed test is running
 	done  bool // it has just ended, so Argus should hear about it
+	off   countdown
 }
 
 func (i *Iris) Status() Status { i.mu.Lock(); defer i.mu.Unlock(); return i.st }
@@ -263,8 +267,11 @@ func (i *Iris) Run(ctx context.Context) error {
 		now := time.Now()
 		g := i.agent.Gamemode()
 		gap := sendNormal
-		if g {
+		if g && i.off.at.IsZero() { // while it counts down, Argus must be able to stop it
 			gap = sendPlaying
+		}
+		if i.tick(now) {
+			sent = time.Time{}
 		}
 		if g != game {
 			game, sent = g, time.Time{} // Argus should know at once
@@ -314,7 +321,7 @@ func (i *Iris) report(ctx context.Context, game bool) {
 		i.mu.Lock()
 		n, nt, ns := min(len(i.queue), perReport), len(i.trace), len(i.speed)
 		r := wire.Report{Now: time.Now().Unix(), Version: Version, Host: hostname(), OS: System(), Net: i.agent.Net(), Gamemode: game,
-			Batches: i.queue[:n:n], Traces: i.trace[:nt:nt], Speed: i.speed[:ns:ns]}
+			Batches: i.queue[:n:n], Traces: i.trace[:nt:nt], Speed: i.speed[:ns:ns], Power: i.off.report()}
 		i.mu.Unlock()
 		var o wire.Orders
 		err := post(ctx, l, "/api/iris/report", r, &o)
@@ -325,10 +332,13 @@ func (i *Iris) report(ctx context.Context, game bool) {
 			break
 		}
 		i.queue, i.trace, i.speed = i.queue[n:], i.trace[nt:], i.speed[ns:]
-		i.st.Sent, i.dirty = time.Now().Unix(), true
+		i.st.Sent, i.dirty, i.off.err = time.Now().Unix(), true, ""
 		more := len(i.queue) > 0
 		i.mu.Unlock()
+		turnOff, keepOn := o.TurnOff, o.KeepOn
+		o.TurnOff, o.KeepOn = false, false // these count once and are never kept
 		i.apply(o)
+		i.power(turnOff, keepOn)
 		i.obey(ctx, l, o, game)
 		if !more {
 			break
@@ -336,6 +346,7 @@ func (i *Iris) report(ctx context.Context, game bool) {
 	}
 	i.mu.Lock()
 	i.st.Time, i.st.Waiting, i.st.Gamemode, i.st.Net = time.Now().Unix(), len(i.queue), game, i.agent.Net()
+	i.st.OffAt = i.off.until()
 	st := i.st
 	i.mu.Unlock()
 	save("status.json", st)

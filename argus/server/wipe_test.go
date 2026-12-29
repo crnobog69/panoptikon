@@ -119,7 +119,7 @@ func TestWipeKnowsEveryTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.db.Close()
-	known := " device router target enroll kv event game " + strings.Join(measurements, " ") + " "
+	known := " device router target enroll kv session power event game " + strings.Join(measurements, " ") + " "
 	rows, err := st.db.Query(`SELECT name FROM sqlite_master WHERE type='table'`)
 	if err != nil {
 		t.Fatal(err)

@@ -14,8 +14,7 @@ import (
 )
 
 // The account says who the report is from. The name, the customer numbers and the towns are
-// in config.json; the signature is a picture of its own next to it. There is no password:
-// whoever can open the page can use it.
+// in config.json; the signature is a picture of its own next to it. Signing in is in login.go.
 
 func (s *Server) signaturePath() string { return filepath.Join(s.opt.Data, "signature.png") }
 

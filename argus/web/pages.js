@@ -14,10 +14,27 @@ const said = () => html`<p class="said" role="status"></p>`;
 const devSeg = () => state.devices.length > 1 && seg('Уређај', 'uredjaj', state.devices.map((d) => [d.id, nameOf(d)]), picked());
 const empty = (title, text) => html`<section class="panel"><h2>${title}</h2><p>${text}</p></section>`;
 
+// ---------- turning computers on and off ----------
+let sure = '', sureTimer = 0; // the device whose button was pressed once
+const POWER = { off: ['Угаси', 'укључен'], on: ['Упали', 'искључен'], stopping: ['Откажи', 'гаси се за највише два минута'], waking: ['Упали поново', 'пали се…'] };
+const power = async (b) => {
+  const { dev: id, what } = b.dataset;
+  if (what === 'off' && sure !== id) { sure = id; clearTimeout(sureTimer); sureTimer = setTimeout(() => { sure = ''; reload(); }, 5000); reload(); return; }
+  sure = '';
+  if (await act(b, () => api('power', { Dev: id, What: what }))) reload();
+};
+const machines = () => {
+  const list = state.devices.filter((d) => d.power || d.powerError);
+  return list.length > 0 && html`<section class="panel" data-says><div class="head"><h2>Рачунари</h2>${said()}</div>${table('', [['Уређај', 34], ['Стање', 40], ['', 26, 1]], list.map((d) => {
+    const [name, text] = POWER[d.power] || ['', d.online ? 'укључен' : 'искључен'], what = { stopping: 'cancel', waking: 'on' }[d.power] || d.power;
+    return html`<tr><th scope="row">${who(d.id)}</th><td>${text}${d.power === 'off' && d.game && ', Gamemode'}${d.powerError && html` <span class="bad">${sentence(d.powerError)}</span>`}</td><td class="num">${name && html`<button type="button" class="btn" data-do="power" data-dev="${d.id}" data-what="${what}" data-focus="power-${d.id}">${sure === d.id && d.power === 'off' ? 'Сигурно угаси?' : name}</button>`}</td></tr>`;
+  }))}</section>`;
+};
+
 // ---------- home ----------
 const home = {
   title: 'Почетна',
-  load: () => api('home'),
+  load: () => api('home'), do: { power },
   view(d) {
     const last = d.events[0], o = d.open;
     const head = o
@@ -33,6 +50,7 @@ const home = {
     const c = d.chart, devs = c.lines.map((l) => l.dev);
     return html`<div class="head">${head}</div>
 ${tiles.length ? html`<div class="figs figs--auto">${tiles}</div>` : ''}
+${machines()}
 <div class="split"><section class="panel"><div class="head"><h2>${d.target}, последња 24${NB}h</h2>${legend(devs, c.games.length)}</div>
 ${devs.length ? plot(c, { h: 210, aria: `Пинг, ${d.target}, последња 24 сата` }) : html`<p>Прва мерења стижу за неколико секунди.</p>`}</section>
 <section class="panel"><div class="head"><h2>Последњи догађаји</h2>${d.events.length ? html`<a class="more" href="/dogadjaji">Сви догађаји</a>` : ''}</div>
@@ -335,6 +353,12 @@ const account = {
   do: {
     wipe: () => { ink().clearRect(0, 0, pad.el.width, pad.el.height); pad.changed = true; },
     photo: () => document.getElementById('slika').click(),
+    login: (b) => act(b, async () => {
+      if (val('pass').value !== val('again').value) throw new Error('Лозинке нису исте.');
+      await api('account', { User: val('user').value, Password: val('pass').value, Old: val('old')?.value || '' });
+      reload(true);
+    }),
+    logout: async (b) => { if (await act(b, () => api('logout', {}))) location.reload(); },
     save: (b) => act(b, async () => {
       await edit([{ path: ['account', 'name'], value: val('name').value.trim() }, ...state.locations.filter((l) => l.known).flatMap((l) => [
         { path: ['locations', l.id, 'isp', 'customer_number'], value: val(`number-${l.id}`).value.trim() || null }, { path: ['locations', l.id, 'town'], value: val(`town-${l.id}`).value.trim() || null }])]);
@@ -352,7 +376,14 @@ ${list.length > 0 && table('t--form', [['Локација', 20], ['Провај�
       list.map((l) => html`<tr><th scope="row">${l.name}</th><td>${l.ispName || l.org || '–'}</td><td>${input(`number-${l.id}`, `Кориснички број, ${l.name}`, a.places[l.id]?.number, '', 'measured')}</td><td>${input(`town-${l.id}`, `Место потписа, ${l.name}`, a.places[l.id]?.town, l.name)}</td></tr>`))}</section>
 <section class="panel"><div class="head"><h2>Потпис</h2><div class="row"><button type="button" class="btn" data-do="wipe">Обриши</button><button type="button" class="btn" data-do="photo">Учитај слику</button><input type="file" id="slika" accept="image/*" hidden></div></div>
 <canvas class="pad" id="pad" width="1200" height="400" role="img" aria-label="Поље за потпис"></canvas>
-<p class="label">Потпиши се мишем или прстом, или учитај слику потписа на белом папиру.</p></section></div>`;
+<p class="label">Потпиши се мишем или прстом, или учитај слику потписа на белом папиру.</p></section>
+<section class="panel" data-says><div class="head"><h2>Пријава</h2>${state.account.exists && html`<button type="button" class="btn" data-do="logout">Одјави се</button>`}</div>
+${field('ku', 'Корисничко име', html`<input class="input" id="ku" name="user" type="text" autocomplete="username" autocapitalize="none" value="${state.account.user}">`)}
+${state.account.exists && field('ko', 'Садашња лозинка', html`<input class="input" id="ko" name="old" type="password" autocomplete="current-password">`)}
+${field('kp', state.account.exists ? 'Нова лозинка' : 'Лозинка', html`<input class="input" id="kp" name="pass" type="password" autocomplete="new-password">`)}
+${field('kd', 'Понови лозинку', html`<input class="input" id="kd" name="again" type="password" autocomplete="new-password">`)}
+<div class="row"><button type="button" class="btn" data-do="login">${state.account.exists ? 'Промени' : 'Направи налог'}</button>${said()}</div>
+<p class="label">${state.account.exists ? 'Рачунар се гаси са почетне стране тек кад то дозволиш на њему: Iris икона поред сата или ' : 'Док нема налога, Argus може да отвори свако у кућној мрежи. Налог је потребан за паљење и гашење рачунара; гашење се дозвољава на самом рачунару: Iris икона поред сата или '}${mono('iris power on')}.</p></section></div>`;
   },
 };
 

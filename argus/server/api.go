@@ -92,6 +92,7 @@ func (s *Server) handler() http.Handler {
 		"POST /api/gotify/test":    s.apiTest,
 		"POST /api/update":         s.apiUpdate,
 		"POST /api/signature":      s.apiSignature,
+		"POST /api/power":          s.apiPower,
 		"POST /api/data":           s.apiData,
 		"POST /api/data/wipe":      s.apiWipe,
 	} {
@@ -105,11 +106,12 @@ func (s *Server) handler() http.Handler {
 	m.HandleFunc("POST /api/iris/report", s.irisReport)
 	m.HandleFunc("POST /api/iris/speed", s.irisSpeed)
 	s.exportRoutes(m)
+	s.loginRoutes(m)
 	m.HandleFunc("GET /", s.page)
 
 	cross := http.NewCrossOriginProtection()
 	cross.AddInsecureBypassPattern("/api/iris/")
-	return guard(cross.Handler(m))
+	return guard(cross.Handler(s.needLogin(m)))
 }
 
 var startID = strconv.FormatInt(time.Now().Unix(), 36)
@@ -262,10 +264,15 @@ func (s *Server) pick(id string) (site, error) {
 func (s *Server) apiState(r *http.Request) (any, error) {
 	c, all, sites := s.cfg.current(), s.devices(), s.sites()
 	devs, places := []M{}, []M{}
+	login, account := s.readLogin()
+	powers := s.powerRows()
 	for _, d := range c.Devices {
 		i, known := all[d.ID]
 		x := M{"id": d.ID, "name": d.Name, "color": d.Color, "argus": d.ID == s.selfID, "online": known && i.online(), "last": i.last, "game": i.game && i.online(),
 			"version": i.version, "wifi": i.link == "wifi", "outdated": known && d.ID != s.selfID && update.Newer(s.opt.Version, i.version)}
+		if known {
+			x["power"], x["powerError"] = s.powerOf(i, all[s.selfID], powers[i.n], account)
+		}
 		if l := siteOf(sites, i.router); l != nil {
 			x["loc"], x["locName"], x["known"], x["router"] = l.ID, l.Name, l.Known, s.mac(i.router)
 		}
@@ -294,7 +301,7 @@ func (s *Server) apiState(r *http.Request) (any, error) {
 		}
 	}
 	latest, checked, fail, working := s.upd.state()
-	out := M{"now": time.Now().Unix(), "version": s.opt.Version, "server": tailscale(), "port": s.opt.Port, "devices": devs, "locations": places, "targets": targets, "waiting": waiting,
+	out := M{"account": M{"exists": account, "user": login.User}, "now": time.Now().Unix(), "version": s.opt.Version, "server": tailscale(), "port": s.opt.Port, "devices": devs, "locations": places, "targets": targets, "waiting": waiting,
 		"gotify": M{"ready": s.alerts.ready(), "token": s.alerts.token() != "", "problem": s.alerts.problem()},
 		"update": M{"latest": latest, "newer": update.Newer(latest, s.opt.Version), "checked": stamp(checked), "problem": fail, "working": working, "bad": update.Bad(s.opt.Data)}}
 	if e := s.cfg.problem(); e != nil {

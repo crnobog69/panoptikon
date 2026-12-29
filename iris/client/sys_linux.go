@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"panoptikon/shared/update"
 )
@@ -56,4 +58,18 @@ func install(ctx context.Context, l Link, version string) error {
 		return err
 	}
 	return os.Rename(self+".new", self)
+}
+
+// systemOff asks logind, which lets an ordinary user turn off his own machine and refuses while
+// a program holds it.
+func systemOff() error {
+	if err := exec.Command("busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PowerOff", "b", "false").Run(); err != nil {
+		return errors.New("Linux није прихватио наредбу")
+	}
+	return nil
+}
+
+func systemWarn(d time.Duration) (cancel bool) {
+	exec.Command("notify-send", "-u", "critical", "Iris", "Argus гаси овај рачунар за један минут. Откажи: iris power cancel").Run()
+	return false
 }

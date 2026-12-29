@@ -64,6 +64,9 @@ func menu(ctx context.Context, i *client.Iris, stop func()) {
 	auto := game.AddSubMenuItemCheckbox("Сам, кад се игра покрене", "", false)
 	on := game.AddSubMenuItemCheckbox("Укључен", "", false)
 	off := game.AddSubMenuItemCheckbox("Искључен", "", false)
+	power := systray.AddMenuItemCheckbox("Дозволи гашење из Argus-а", "", false)
+	keep := systray.AddMenuItem("Откажи гашење", "")
+	keep.Hide()
 	systray.AddSeparator()
 	quit := systray.AddMenuItem("Изађи", "")
 
@@ -115,6 +118,12 @@ func menu(ctx context.Context, i *client.Iris, stop func()) {
 			open.Disable()
 		}
 		m := client.LoadControl().Gamemode
+		mark(power, client.LoadControl().PowerOff)
+		if time.Now().Unix() < s.OffAt {
+			keep.Show()
+		} else {
+			keep.Hide()
+		}
 		mark(auto, m == "auto")
 		mark(on, m == "on")
 		mark(off, m == "off")
@@ -138,6 +147,16 @@ func menu(ctx context.Context, i *client.Iris, stop func()) {
 				set("on")
 			case <-off.ClickedCh:
 				set("off")
+			case <-power.ClickedCh:
+				c := client.LoadControl()
+				c.PowerOff = !c.PowerOff
+				if err := client.SaveControl(c); err != nil {
+					log.Print(err)
+				}
+			case <-keep.ClickedCh:
+				if err := client.KeepOn(); err != nil {
+					log.Print(err)
+				}
 			case <-quit.ClickedCh:
 				stop()
 				return

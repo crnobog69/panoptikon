@@ -120,6 +120,10 @@ func (a *Agent) every(ctx context.Context, d time.Duration, f func()) {
 
 func (a *Agent) refresh() {
 	n := probe.Local()
+	mac := ""
+	if n.OK() {
+		mac = n.MAC()
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if n.OK() {
@@ -128,7 +132,7 @@ func (a *Agent) refresh() {
 			a.counted = false
 		}
 		a.local, a.seen = n, time.Now()
-		a.net.Gateway, a.net.Link = n.Gateway.String(), n.Link
+		a.net.Gateway, a.net.Link, a.net.MAC = n.Gateway.String(), n.Link, mac
 	}
 }
 

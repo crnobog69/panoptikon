@@ -2,6 +2,7 @@ package probe
 
 import (
 	"encoding/hex"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -83,4 +84,13 @@ func Running(names []string) bool {
 		}
 	}
 	return false
+}
+
+// MAC is the address of the adapter itself, by which the machine can be woken.
+func (n Network) MAC() string {
+	i, err := net.InterfaceByName(n.iface)
+	if err != nil {
+		return ""
+	}
+	return i.HardwareAddr.String()
 }

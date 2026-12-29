@@ -276,3 +276,7 @@ textarea.lines { min-height: 96px; resize: vertical; }
 
 /* the signature is drawn on paper, as it will stand in the report */
 .pad { display: block; width: 100%; aspect-ratio: 3 / 1; border-radius: var(--radius-pill); background: var(--sheet); cursor: crosshair; touch-action: none; }
+
+/* signing in */
+.signin { width: min(100%, 380px); margin: 12vh auto 0; } .signin .logo { height: 40px; width: auto; }
+.side[hidden] { display: none; } .shell:has(> .side[hidden]) { grid-template-columns: minmax(0, 1fr); }

@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"syscall"
+	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -79,4 +82,33 @@ func install(ctx context.Context, l Link, version string) error {
 	c := exec.Command(p, "/quiet")
 	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP}
 	return c.Start()
+}
+
+// systemOff closes every program by force, so none can keep the machine on while nobody is there;
+// the warning before it is the time to save. Without "/hybrid" it is a full shutdown, from which
+// a network card can wake the machine.
+func systemOff() error {
+	dir, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	c := exec.Command(filepath.Join(dir, "shutdown.exe"), offArgs...)
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	if err := c.Run(); err != nil {
+		return errors.New("Windows није прихватио наредбу")
+	}
+	return nil
+}
+
+var offArgs = []string{"/s", "/f", "/t", "0"}
+
+var messageBoxTimeout = windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxTimeoutW")
+
+// systemWarn shows a window for as long as the countdown lasts and tells whether Cancel was pressed.
+func systemWarn(d time.Duration) (cancel bool) {
+	text, _ := windows.UTF16PtrFromString("Argus гаси овај рачунар за један минут. Сачувај шта радиш, програми се затварају на силу.\n\nCancel отказује гашење.")
+	title, _ := windows.UTF16PtrFromString("Iris")
+	r, _, _ := messageBoxTimeout.Call(0, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)),
+		windows.MB_OKCANCEL|windows.MB_ICONWARNING|windows.MB_TOPMOST|windows.MB_SETFOREGROUND, 0, uintptr(d.Milliseconds()))
+	return r == 2 // IDCANCEL
 }

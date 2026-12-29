@@ -40,10 +40,13 @@ type Server struct {
 	self   int64
 	selfID string
 
-	mu   sync.Mutex // jobs, full, want
-	jobs []*job
-	full []span
-	want map[int64]bool // devices told to update by hand
+	mu    sync.Mutex // jobs, full, want, power
+	jobs  []*job
+	full  []span
+	want  map[int64]bool // devices told to update by hand
+	power power
+
+	login loginGuard
 
 	in    sync.Mutex // one batch at a time
 	watch map[int64]*watcher

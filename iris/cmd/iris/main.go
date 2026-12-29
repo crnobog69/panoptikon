@@ -22,6 +22,7 @@ var commands = [][2]string{
 	{"connect <код>", "повежи са Argus-ом (код је на страни Додај уређај)"},
 	{"status", "шта Iris сада ради"},
 	{"gamemode auto|on|off", "сам кад се игра покрене, укључен, искључен"},
+	{"power on|off|cancel", "сме ли Argus да угаси рачунар, откажи гашење"},
 	{"update", "ажурирај одмах"},
 	{"run", "мери у овом прозору (на Linux-у то ради systemd)"},
 	{"version", "која је верзија"},
@@ -51,6 +52,8 @@ func main() {
 		status()
 	case "gamemode":
 		err = gamemode(args[1])
+	case "power":
+		err = power(args[1])
 	case "update":
 		err = updateNow(ctx)
 	case "run":
@@ -119,6 +122,33 @@ func gamemode(m string) error {
 	return nil
 }
 
+func power(m string) error {
+	c := client.LoadControl()
+	switch m {
+	case "":
+		defer out.line("Промени са: iris power on или off")
+	case "on", "off":
+		c.PowerOff = m == "on"
+		if err := client.SaveControl(c); err != nil {
+			return err
+		}
+	case "cancel":
+		if err := client.KeepOn(); err != nil {
+			return err
+		}
+		out.line(out.state(green, "Гашење је отказано."))
+		return nil
+	default:
+		return errors.New("може само: iris power on, off или cancel")
+	}
+	t, col := "није дозвољено", gray
+	if c.PowerOff {
+		t, col = "дозвољено", green
+	}
+	out.line(out.state(col, "Гашење из Argus-а: "+out.bold(t)))
+	return nil
+}
+
 // ago says how long it has been, as long as that is easier to read than the time itself.
 func ago(t time.Time) string {
 	switch d := time.Since(t); {
@@ -169,6 +199,11 @@ func status() {
 			on += " (сам се укључује: " + strings.Join(s.Orders.Programs, ", ") + ")"
 		}
 		out.row("Gamemode", out.state(c, on))
+		if t := time.Unix(s.OffAt, 0); s.OffAt > 0 && time.Now().Before(t) {
+			out.row("Гашење", out.state(red, "у "+t.Format("15:04:05")+", откажи са iris power cancel"))
+		} else if client.LoadControl().PowerOff {
+			out.row("Гашење", "дозвољено из Argus-а")
+		}
 		pings(s)
 	}
 	if out.live {

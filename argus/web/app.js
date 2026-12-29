@@ -228,6 +228,20 @@ function render() {
   }
 }
 
+// signing in takes the whole page; the address stays, so afterwards the asked page opens
+function signIn() {
+  data = null; down = '';
+  if (page.querySelector('[data-form="login"]')) return;
+  state = { devices: [], locations: [], targets: [], waiting: [], update: {}, gotify: {} };
+  document.getElementById('side').hidden = true;
+  delete document.getElementById('side').dataset.now;
+  page.innerHTML = html`<section class="panel signin"><div class="lockup">${LOGO}<h1>Argus</h1></div><form class="stack stack--sm" data-form="login" data-says>
+<label for="lu">Корисничко име</label><input class="input" id="lu" name="user" type="text" autocomplete="username" autocapitalize="none" required>
+<label for="lp">Лозинка</label><input class="input" id="lp" name="password" type="password" autocomplete="current-password" required>
+<div class="row"><button class="btn btn--primary">Пријави се</button><span class="said" role="status"></span></div></form></section>`.s;
+  page.querySelector('input').focus();
+}
+
 async function refresh(first) {
   const mine = ++ticket, p = current;
   try {
@@ -235,8 +249,10 @@ async function refresh(first) {
     const [s, d] = await Promise.all([api('state'), first || !p.form || !data ? p.load() : data]); // no data yet: this one overtook the first
     if (mine !== ticket) return;
     [state, data, down] = [s, d, ''];
+    document.getElementById('side').hidden = false;
   } catch (e) {
     if (mine !== ticket) return;
+    if (e.status === 401) { signIn(); return; }
     if (e.status) { data = null; page.innerHTML = ''; down = ''; render(); document.getElementById('body').innerHTML = html`<section class="panel panel--bad"><div class="row">${errIcon()}<p>${sentence(e.message)}</p></div></section>`.s; return; }
     down = e.message;
   }
@@ -291,6 +307,11 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => { if (e.target.dataset.keep) typed[e.target.dataset.keep] = e.target.value; current.input?.(e.target, data); });
 document.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (e.target.dataset.form === 'login') {
+    const f = e.target.elements;
+    if (await act(e.target.querySelector('button'), () => api('login', { User: f.user.value, Password: f.password.value }))) show();
+    return;
+  }
   if (e.target.dataset.form === 'location') {
     const b = e.target.querySelector('button'), i = e.target.elements.name;
     b.disabled = true;
