@@ -280,3 +280,17 @@ textarea.lines { min-height: 96px; resize: vertical; }
 /* signing in */
 .signin { width: min(100%, 380px); margin: 12vh auto 0; } .signin .logo { height: 40px; width: auto; }
 .side[hidden] { display: none; } .shell:has(> .side[hidden]) { grid-template-columns: minmax(0, 1fr); }
+
+/* turning computers on and off */
+.machines { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--space-lg) var(--space-2xl); }
+.machines li { display: flex; align-items: center; gap: var(--space-md); min-height: 64px; min-width: 0; } .machine { flex: 1 1 auto; min-width: 0; } .machine .label { margin-top: var(--space-2xs); } .machines .row { flex-shrink: 0; gap: var(--space-xs); }
+.ring { position: relative; display: grid; place-items: center; width: 64px; height: 64px; flex-shrink: 0; color: var(--color-muted); }
+.ring svg { width: 100%; height: 100%; fill: none; stroke: var(--color-rule-2); stroke-width: 3; stroke-linecap: round; transform: rotate(-90deg); } .ring path { stroke: currentColor; transform: rotate(90deg); transform-origin: center; }
+.ring .ring-now { stroke: currentColor; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.ring b { position: absolute; font-family: var(--font-outlier); font-size: var(--text-lg); font-weight: 500; letter-spacing: -0.04em; font-variant-numeric: tabular-nums slashed-zero; color: var(--color-ink); }
+.ring--on { color: var(--color-ok); } .ring--on .ring-now { stroke-dashoffset: 0; }
+.ring--count { color: var(--color-bad); } .ring--count .ring-now { transition: stroke-dashoffset 1s linear; } .ring--count b { font-size: var(--text-2xl); }
+.ring--spin { color: var(--color-bad); } .ring--spin.wake { color: var(--color-accent); } .ring--spin .ring-now { stroke-dasharray: 0.25 0.75; stroke-dashoffset: 0; transform-origin: center; animation: ring 1.4s linear infinite; }
+@keyframes ring { to { transform: rotate(360deg); } }
+.btn--bad { background: var(--color-bad); border-color: var(--color-bad); color: var(--color-paper-3); } .btn--bad:hover { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-paper-3); }
+@media (max-width: 40rem) { .machines li { flex-wrap: wrap; } .machines .row { margin-left: auto; } }

@@ -271,7 +271,8 @@ func (s *Server) apiState(r *http.Request) (any, error) {
 		x := M{"id": d.ID, "name": d.Name, "color": d.Color, "argus": d.ID == s.selfID, "online": known && i.online(), "last": i.last, "game": i.game && i.online(),
 			"version": i.version, "wifi": i.link == "wifi", "outdated": known && d.ID != s.selfID && update.Newer(s.opt.Version, i.version)}
 		if known {
-			x["power"], x["powerError"] = s.powerOf(i, all[s.selfID], powers[i.n], account)
+			v := s.powerOf(i, all[s.selfID], powers[i.n], account)
+			x["power"], x["powerError"], x["powerLeft"] = v.state, v.failed, v.left.Milliseconds()
 		}
 		if l := siteOf(sites, i.router); l != nil {
 			x["loc"], x["locName"], x["known"], x["router"] = l.ID, l.Name, l.Known, s.mac(i.router)

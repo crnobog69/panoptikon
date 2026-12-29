@@ -29,10 +29,11 @@ import (
 var Version = "dev"
 
 const (
-	keepUnsent  = 20_000 // slots, a bit over two days
-	perReport   = 500
-	sendPlaying = time.Minute // in Gamemode
-	sendNormal  = wire.Slot * time.Second
+	keepUnsent   = 20_000 // slots, a bit over two days
+	perReport    = 500
+	sendPlaying  = time.Minute     // in Gamemode
+	sendCounting = 2 * time.Second // before it turns off, so that stopping it on the page arrives in time
+	sendNormal   = wire.Slot * time.Second
 )
 
 // ---------- files ----------
@@ -270,6 +271,7 @@ func (i *Iris) Run(ctx context.Context) error {
 		if g && i.off.at.IsZero() { // while it counts down, Argus must be able to stop it
 			gap = sendPlaying
 		}
+		counting := !i.off.at.IsZero()
 		if i.tick(now) {
 			sent = time.Time{}
 		}
@@ -281,7 +283,7 @@ func (i *Iris) Run(ctx context.Context) error {
 		done := i.done
 		i.done = false
 		i.mu.Unlock()
-		if done || now.Sub(sent) >= gap && now.Second()%wire.Slot >= 3 { // after the slot has closed
+		if done || counting && now.Sub(sent) >= sendCounting || now.Sub(sent) >= gap && now.Second()%wire.Slot >= 3 { // after the slot has closed
 			sent = now
 			i.report(ctx, g)
 		}

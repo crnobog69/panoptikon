@@ -93,18 +93,33 @@ func TestLoginAndPower(t *testing.T) {
 	press("off", 400)
 	report(`{"allowed":true}`)
 	press("off", 200)
+	want("waiting", me, "GET", "/api/state", "", 200, `"power":"waiting"`)
 	if x := report(`{"allowed":true}`); !strings.Contains(x, `"turn_off":true`) {
 		t.Errorf("no order: %s", x)
 	}
-	if x := report(`{"allowed":true,"until":99}`); strings.Contains(x, "turn_off") {
+	if x := report(`{"allowed":true,"until":40}`); strings.Contains(x, "turn_off") {
 		t.Error("ordered twice")
 	}
+	if left := time.Until(s.power.off[nekron].end); left < 35*time.Second || left > 40*time.Second {
+		t.Errorf("the countdown does not follow the device: %v", left)
+	}
+	want("counting", me, "GET", "/api/state", "", 200, `"power":"stopping"`)
 	press("cancel", 200)
-	if x := report(`{"allowed":true,"until":99}`); !strings.Contains(x, `"keep_on":true`) {
+	want("cancelling", me, "GET", "/api/state", "", 200, `"power":"cancelling"`)
+	if x := report(`{"allowed":true,"until":40}`); !strings.Contains(x, `"keep_on":true`) {
 		t.Errorf("not stopped: %s", x)
 	}
 	report(`{"allowed":true}`)
 	want("stopped", me, "GET", "/api/state", "", 200, `"power":"off"`)
+	// once the time has run out it cannot be stopped, and it stays that way until the computer is gone
+	press("off", 200)
+	report(`{"allowed":true}`)
+	s.power.off[nekron].end = time.Now().Add(-time.Second)
+	report(`{"allowed":true}`)
+	want("going", me, "GET", "/api/state", "", 200, `"power":"going"`)
+	press("cancel", 400)
+	report(`{"allowed":true,"error":"није прошло"}`)
+	want("it did not go off", me, "GET", "/api/state", "", 200, `"power":"off","powerError":"није прошло"`)
 	// a computer that comes back later must not get an old order
 	press("off", 200)
 	s.power.off[nekron].asked = time.Now().Add(-orderLife - time.Second)
@@ -114,6 +129,10 @@ func TestLoginAndPower(t *testing.T) {
 	// on is offered only to a computer on a cable behind the same router
 	st.db.Exec(`UPDATE device SET last=last-600 WHERE n=?`, nekron)
 	want("on", me, "GET", "/api/state", "", 200, `"power":"on"`)
+	s.power.wake[nekron] = time.Now()
+	want("waking", me, "GET", "/api/state", "", 200, `"power":"waking"`)
+	s.power.wake[nekron] = time.Now().Add(-wakeLife)
+	want("it did not wake", me, "GET", "/api/state", "", 200, `"power":"on","powerError":"`+notWoken)
 	st.db.Exec(`UPDATE device SET link='wifi' WHERE n=?`, nekron)
 	want("not over Wi-Fi", me, "GET", "/api/state", "", 200, `"power":""`)
 	press("on", 400)

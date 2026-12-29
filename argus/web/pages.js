@@ -16,19 +16,25 @@ const empty = (title, text) => html`<section class="panel"><h2>${title}</h2><p>$
 
 // ---------- turning computers on and off ----------
 let sure = '', sureTimer = 0; // the device whose button was pressed once
-const POWER = { off: ['Угаси', 'укључен'], on: ['Упали', 'искључен'], stopping: ['Откажи', 'гаси се за највише два минута'], waking: ['Упали поново', 'пали се…'] };
+const POWER = { off: 'Укључен', on: 'Искључен', waiting: 'Чека да прими наредбу', stopping: 'Гаси се', cancelling: 'Отказује се', going: 'Гаси се', waking: 'Пали се' };
+const RING = { off: 'on', stopping: 'count', waiting: 'spin', cancelling: 'spin', going: 'spin', waking: 'spin wake' };
+const unsure = () => { sure = ''; clearTimeout(sureTimer); };
 const power = async (b) => {
   const { dev: id, what } = b.dataset;
-  if (what === 'off' && sure !== id) { sure = id; clearTimeout(sureTimer); sureTimer = setTimeout(() => { sure = ''; reload(); }, 5000); reload(); return; }
-  sure = '';
+  if (what === 'ask') { unsure(); sure = id; sureTimer = setTimeout(() => { unsure(); reload(); }, 10_000); reload(); return; }
+  unsure();
+  if (what === 'no') { reload(); return; }
   if (await act(b, () => api('power', { Dev: id, What: what }))) reload();
 };
+const ring = (d) => html`<span class="ring ring--${RING[d.power] || (d.online ? 'on' : 'none')}" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29"></circle><circle class="ring-now" cx="32" cy="32" r="29" pathLength="1"${d.power === 'stopping' && html` data-left="${d.id}" data-as="ring"`}></circle>${!['stopping', 'waking'].includes(d.power) && html`<path d="M32 21v10M25 25.5a10 10 0 1 0 14 0"></path>`}</svg>${['stopping', 'waking'].includes(d.power) && html`<b data-left="${d.id}"></b>`}</span>`;
 const machines = () => {
   const list = state.devices.filter((d) => d.power || d.powerError);
-  return list.length > 0 && html`<section class="panel" data-says><div class="head"><h2>Рачунари</h2>${said()}</div>${table('', [['Уређај', 34], ['Стање', 40], ['', 26, 1]], list.map((d) => {
-    const [name, text] = POWER[d.power] || ['', d.online ? 'укључен' : 'искључен'], what = { stopping: 'cancel', waking: 'on' }[d.power] || d.power;
-    return html`<tr><th scope="row">${who(d.id)}</th><td>${text}${d.power === 'off' && d.game && ', Gamemode'}${d.powerError && html` <span class="bad">${sentence(d.powerError)}</span>`}</td><td class="num">${name && html`<button type="button" class="btn" data-do="power" data-dev="${d.id}" data-what="${what}" data-focus="power-${d.id}">${sure === d.id && d.power === 'off' ? 'Сигурно угаси?' : name}</button>`}</td></tr>`;
-  }))}</section>`;
+  const btn = (d, what, name, cls = '') => html`<button type="button" class="btn ${cls}" data-do="power" data-dev="${d.id}" data-what="${what}" data-focus="power-${d.id}${what === 'off' ? '-yes' : ''}">${name}</button>`;
+  return list.length > 0 && html`<section class="panel" data-says><div class="head"><h2>Рачунари</h2>${said()}</div><ul class="machines">${list.map((d) => {
+    const asked = sure === d.id && d.power === 'off';
+    return html`<li>${ring(d)}<div class="machine"><h3>${who(d.id)}</h3><p class="label">${asked ? 'Несачувано се губи' : POWER[d.power] || (d.online ? 'Укључен' : 'Искључен')}${!asked && d.power === 'off' && d.game && ', Gamemode'}</p>${d.powerError && html`<p class="label bad">${sentence(d.powerError)}</p>`}</div>
+<div class="row">${asked ? [btn(d, 'off', 'Угаси', 'btn--bad'), btn(d, 'no', 'Не')] : d.power === 'off' ? btn(d, 'ask', 'Угаси') : d.power === 'on' ? btn(d, 'on', 'Упали', 'btn--primary') : d.power === 'waking' ? btn(d, 'on', 'Поново') : ['waiting', 'stopping'].includes(d.power) && btn(d, 'cancel', 'Откажи')}</div></li>`;
+  })}</ul></section>`;
 };
 
 // ---------- home ----------

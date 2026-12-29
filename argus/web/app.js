@@ -47,6 +47,17 @@ export const edit = (ops) => api('config/edit', ops);
 export let state = { devices: [], locations: [], targets: [], waiting: [], update: {}, gotify: {} };
 export const dev = (id) => state.devices.find((d) => d.id === id) || { id, name: id, color: 'blue' };
 export const nameOf = (d) => d.name || d.id;
+// a countdown runs by itself between two answers from Argus; the clock of this computer does not matter
+const leftOf = (d) => Math.max(0, Math.ceil((d.powerEnd - performance.now()) / 1000));
+const busy = (d) => ['waiting', 'stopping', 'cancelling', 'going', 'waking'].includes(d.power);
+export const COUNT = 60, WAKE = 180;
+export function tick() {
+  for (const el of document.querySelectorAll('[data-left]')) {
+    const d = dev(el.dataset.left), n = leftOf(d), up = WAKE - n;
+    if (el.dataset.as === 'ring') el.style.strokeDashoffset = 1 - Math.min(1, n / COUNT);
+    else el.textContent = d.power === 'waking' ? `${Math.floor(up / 60)}:${two(up % 60)}` : n;
+  }
+}
 const COLORS = { blue: '--color-cool', amber: '--color-accent', violet: '--color-dev-3', pink: '--color-dev-4', teal: '--color-dev-5' };
 export const color = (id) => COLORS[dev(id).color] || '--color-cool';
 
@@ -164,7 +175,7 @@ function side() {
 <nav class="nav" aria-label="Главни мени"><ul>${NAV.map(([p, n, i]) => html`<li><a href="${p}" data-focus="nav-${p}"${here(p)}>${icon(i)}${n}</a></li>`)}
 <li class="has-sub"><details id="sub"${open || settings.some(([p]) => p === at) || at === '/dodaj' ? raw(' open') : ''}><summary data-focus="nav-sub">${icon(GEAR)}Подешавања<svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><polyline points="6,8 10,12 14,8"></polyline></svg></summary>
 <ul class="sub">${settings.map(([p, n]) => html`<li><a href="${p}" data-focus="nav-${p}"${here(p)}>${n}</a></li>`)}</ul></details></li></ul></nav>
-<dl class="devices">${state.devices.map((d) => html`<div${d.online ? '' : raw(' class="off"')}><dt>${who(d.id)}</dt><dd>${!d.last ? 'још се није јавио' : !d.online ? `последње ${when(d.last)}` : `${d.known ? d.locName : 'непозната мрежа'}${d.game ? ', Gamemode' : ''}`}</dd></div>`)}</dl>
+<dl class="devices">${state.devices.map((d) => html`<div${d.online ? '' : raw(' class="off"')}><dt>${who(d.id)}</dt><dd>${d.power === 'stopping' ? html`гаси се за <span data-left="${d.id}"></span>${NB}с` : d.power === 'going' ? 'гаси се' : d.power === 'waking' ? 'пали се' : !d.last ? 'још се није јавио' : !d.online ? `последње ${when(d.last)}` : `${d.known ? d.locName : 'непозната мрежа'}${d.game ? ', Gamemode' : ''}`}</dd></div>`)}</dl>
 <a class="about" href="/o-panoptikonu" data-focus="nav-about"${here('/o-panoptikonu')}>О Panoptikon-у</a>`;
   swap(document.getElementById('side'), s.s);
   document.getElementById('sub').addEventListener('toggle', (e) => { open = e.target.open; });
@@ -226,6 +237,7 @@ function render() {
     swap(document.getElementById('body'), current.view(data).s);
     current.ready?.(document.getElementById('body'), data);
   }
+  tick();
 }
 
 // signing in takes the whole page; the address stays, so afterwards the asked page opens
@@ -249,6 +261,7 @@ async function refresh(first) {
     const [s, d] = await Promise.all([api('state'), first || !p.form || !data ? p.load() : data]); // no data yet: this one overtook the first
     if (mine !== ticket) return;
     [state, data, down] = [s, d, ''];
+    for (const x of state.devices) x.powerEnd = performance.now() + (x.powerLeft || 0);
     document.getElementById('side').hidden = false;
   } catch (e) {
     if (mine !== ticket) return;
@@ -321,6 +334,8 @@ document.addEventListener('submit', async (e) => {
 });
 addEventListener('popstate', show);
 setInterval(() => { if (!document.hidden) refresh(); }, 10_000);
+let beat = 0;
+setInterval(() => { if (document.hidden) return; tick(); if (++beat % 2 && state.devices.some(busy)) refresh(); }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 document.body.append(tip);
 show();

@@ -17,12 +17,19 @@ import (
 const (
 	orderLife = 2 * time.Minute // an order that was not picked up by then is dropped, so it cannot hit a computer that has just come back
 	wakeLife  = 3 * time.Minute
+	countLife = time.Minute     // how long Iris counts before it turns off, until it says so itself
+	offLife   = 4 * time.Minute // a picked up order is forgotten by then, whatever happened
+
+	notWoken = "рачунар се није јавио три минута после сигнала"
 )
 
 type powerOrder struct {
-	asked, sent time.Time
-	cancel      bool
+	asked, sent, end time.Time // end: when the computer goes off
+	cancel           bool
 }
+
+// going: the countdown has run out, there is nothing left to stop.
+func (x *powerOrder) going() bool { return !x.sent.IsZero() && !time.Now().Before(x.end) }
 
 type power struct {
 	off    map[int64]*powerOrder
@@ -37,7 +44,8 @@ func (p *power) init() {
 }
 
 // powerReport remembers what a device says about itself and answers what it should do.
-func (s *Server) powerReport(dev int64, p *wire.Power, n wire.Net, o *wire.Orders) {
+// now is the clock of that device, so the time that is left does not depend on the two clocks agreeing.
+func (s *Server) powerReport(dev, now int64, p *wire.Power, n wire.Net, o *wire.Orders) {
 	if p == nil {
 		return // an older Iris
 	}
@@ -54,14 +62,19 @@ func (s *Server) powerReport(dev int64, p *wire.Power, n wire.Net, o *wire.Order
 		s.power.failed[dev] = short(p.Error, 200)
 	}
 	x := s.power.off[dev]
+	if x != nil && !x.sent.IsZero() {
+		if left := time.Duration(p.Until-now) * time.Second; p.Until > 0 && left > 0 && left <= countLife {
+			x.end = time.Now().Add(left)
+		}
+	}
 	switch {
 	case x == nil:
-	case !x.sent.IsZero() && p.Until == 0, x.sent.IsZero() && (!p.Allowed || !account || time.Since(x.asked) > orderLife):
+	case !x.sent.IsZero() && p.Until == 0 && !x.going(), !x.sent.IsZero() && (p.Error != "" || time.Since(x.end) > 30*time.Second), x.sent.IsZero() && (!p.Allowed || !account || time.Since(x.asked) > orderLife):
 		delete(s.power.off, dev)
 	case x.cancel:
 		o.KeepOn = true
 	case x.sent.IsZero():
-		o.TurnOff, x.sent = true, time.Now()
+		o.TurnOff, x.sent, x.end = true, time.Now(), time.Now().Add(countLife)
 	}
 }
 
@@ -87,38 +100,62 @@ func (s *Server) powerRows() map[int64]powerRow {
 	return out
 }
 
-// powerOf says what the page offers for a device: "off", "on", "stopping", "waking" or nothing.
-func (s *Server) powerOf(d, argus deviceInfo, p powerRow, account bool) (state, failed string) {
+// powerView is what the page shows for a device. State: "off" or "on" is what can be asked for;
+// "waiting" for the device to pick the order up, "stopping" while it counts, "cancelling", "going"
+// once it cannot be stopped any more, "waking"; or nothing.
+type powerView struct {
+	state, failed string
+	left          time.Duration // of the countdown, or until we stop waiting for it to wake
+}
+
+func (s *Server) powerOf(d, argus deviceInfo, p powerRow, account bool) (v powerView) {
 	if !account || d.n == s.self {
-		return "", ""
+		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.power.init()
-	failed = s.power.failed[d.n]
+	online := d.online()
 	if x := s.power.off[d.n]; x != nil {
-		if since := time.Since(x.asked); x.sent.IsZero() && since > orderLife || !x.sent.IsZero() && time.Since(x.sent) > orderLife {
+		switch {
+		case x.sent.IsZero() && time.Since(x.asked) > orderLife, !x.sent.IsZero() && time.Since(x.sent) > offLife, x.going() && !online:
 			delete(s.power.off, d.n)
-		} else {
-			return "stopping", failed
+		case x.sent.IsZero():
+			v.state = "waiting"
+		case x.going():
+			v.state = "going"
+		case x.cancel:
+			v.state = "cancelling"
+		default:
+			v.state, v.left = "stopping", time.Until(x.end)
 		}
 	}
-	if d.online() {
-		if d.last > s.power.wake[d.n].Unix() {
+	t, woken := s.power.wake[d.n]
+	switch {
+	case v.state != "":
+	case online:
+		if d.last > t.Unix() {
 			delete(s.power.wake, d.n)
+			if s.power.failed[d.n] == notWoken {
+				delete(s.power.failed, d.n)
+			}
 		}
 		if p.allowed {
-			return "off", failed
+			v.state = "off"
 		}
-		return "", failed
+	case woken && time.Since(t) < wakeLife:
+		v.state, v.left = "waking", wakeLife-time.Since(t)
+	default:
+		if woken {
+			delete(s.power.wake, d.n)
+			s.power.failed[d.n] = notWoken
+		}
+		if p.mac != "" && d.link == "wired" && d.router != 0 && d.router == argus.router {
+			v.state = "on"
+		}
 	}
-	if t, ok := s.power.wake[d.n]; ok && time.Since(t) < wakeLife {
-		return "waking", failed
-	}
-	if p.mac != "" && d.link == "wired" && d.router != 0 && d.router == argus.router {
-		return "on", failed
-	}
-	return "", failed
+	v.failed = s.power.failed[d.n]
+	return
 }
 
 func (s *Server) apiPower(r *http.Request) (any, error) {
@@ -135,14 +172,14 @@ func (s *Server) apiPower(r *http.Request) (any, error) {
 		return nil, errors.New("нема тог уређаја")
 	}
 	row := s.powerRows()[d.n]
-	state, _ := s.powerOf(d, all[s.selfID], row, true)
+	state := s.powerOf(d, all[s.selfID], row, true).state
 	switch {
 	case p.What == "off" && state == "off":
 		s.mu.Lock()
 		s.power.off[d.n] = &powerOrder{asked: time.Now()}
 		delete(s.power.failed, d.n)
 		s.mu.Unlock()
-	case p.What == "cancel" && state == "stopping":
+	case p.What == "cancel" && (state == "waiting" || state == "stopping"):
 		s.mu.Lock()
 		if x := s.power.off[d.n]; x != nil && x.sent.IsZero() {
 			delete(s.power.off, d.n)
