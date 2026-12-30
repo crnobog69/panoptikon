@@ -23,16 +23,34 @@ var icon []byte
 var iconGame []byte
 
 func main() {
+	if len(os.Args) > 2 && os.Args[1] == "/launch" { // the system, with too many rights; touch nothing here
+		if client.Launch(os.Args[2]) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	os.MkdirAll(client.Dir(), 0o700)
 	logTo(filepath.Join(client.Dir(), "iris.log"))
 	ctx, stop := context.WithCancel(context.Background())
+	if len(os.Args) > 1 && os.Args[1] == "/boot" {
+		boot(ctx, stop)
+		return
+	}
 	client.OnQuit(stop)
 	i := &client.Iris{Quit: stop}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := i.Run(ctx); err != nil && !errors.Is(err, client.ErrRunning) {
-			log.Print(err)
+		for {
+			client.TakeOver()
+			err := i.Run(ctx)
+			if errors.Is(err, client.ErrRunning) && client.BootRunning() && ctx.Err() == nil {
+				continue // it started between the two lines above
+			}
+			if err != nil && !errors.Is(err, client.ErrRunning) {
+				log.Print(err)
+			}
+			break
 		}
 		systray.Quit()
 	}()
@@ -41,6 +59,20 @@ func main() {
 	select { // let the unsent slots reach the disk
 	case <-done:
 	case <-time.After(3 * time.Second):
+	}
+}
+
+// boot measures without an icon, until somebody signs in and the icon takes over.
+func boot(ctx context.Context, stop func()) {
+	end, err := client.StartBoot(stop)
+	if err != nil {
+		return
+	}
+	defer end()
+	log.Print("started by the system")
+	i := &client.Iris{Quit: stop}
+	if err := i.Run(ctx); err != nil && !errors.Is(err, client.ErrRunning) {
+		log.Print(err)
 	}
 }
 

@@ -23,6 +23,7 @@ var commands = [][2]string{
 	{"status", "шта Iris сада ради"},
 	{"gamemode auto|on|off", "сам кад се игра покрене, укључен, искључен"},
 	{"power on|off|cancel", "сме ли Argus да угаси рачунар, откажи гашење"},
+	{"boot on|off", "ради и пре него што се неко пријави"},
 	{"update", "ажурирај одмах"},
 	{"run", "мери у овом прозору (на Linux-у то ради systemd)"},
 	{"version", "која је верзија"},
@@ -33,7 +34,7 @@ func help() {
 	out.line("Iris мери интернет на овом рачунару и шаље податке Argus-у.")
 	out.line("")
 	for i, c := range commands {
-		out.line(out.paint(gray, "iris ") + out.paint(rainbow[i*2], fmt.Sprintf("%-23s", c[0])) + c[1])
+		out.line(out.paint(gray, "iris ") + out.paint(rainbow[i*2%len(rainbow)], fmt.Sprintf("%-23s", c[0])) + c[1])
 	}
 	if out.live {
 		out.line("")
@@ -54,6 +55,8 @@ func main() {
 		err = gamemode(args[1])
 	case "power":
 		err = power(args[1])
+	case "boot":
+		err = boot(args[1])
 	case "update":
 		err = updateNow(ctx)
 	case "run":
@@ -146,6 +149,28 @@ func power(m string) error {
 		t, col = "дозвољено", green
 	}
 	out.line(out.state(col, "Гашење из Argus-а: "+out.bold(t)))
+	return nil
+}
+
+func boot(m string) error {
+	switch m {
+	case "":
+		defer out.line("Промени са: iris boot on или off")
+	case "on", "off":
+		if err := client.SetBoot(m == "on"); err != nil {
+			return err
+		}
+		if m == "on" {
+			defer out.line("У Tailscale-у мора да буде укључено да ради и кад нико није пријављен (Run unattended).")
+		}
+	default:
+		return errors.New("може само: iris boot on или off")
+	}
+	t, col := "не", gray
+	if client.BootSet() {
+		t, col = "да", green
+	}
+	out.line(out.state(col, "Ради пре пријаве: "+out.bold(t)))
 	return nil
 }
 

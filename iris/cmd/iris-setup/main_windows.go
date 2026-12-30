@@ -32,13 +32,15 @@ const (
 )
 
 func main() {
-	quiet, remove, dry := false, false, false
+	quiet, remove, dry, boot := false, false, false, false
 	for _, a := range os.Args[1:] {
 		switch strings.ToLower(strings.TrimLeft(a, "/-")) {
 		case "quiet":
 			quiet = true
 		case "uninstall":
 			remove = true
+		case "boot": // asked by the Iris that runs before anybody signs in
+			boot = true
 		case "files-only": // for tests: no registry, no start
 			dry = true
 		}
@@ -60,7 +62,7 @@ func main() {
 		}
 		return
 	}
-	if err := install(dir, dry); err != nil {
+	if err := install(dir, dry, boot); err != nil {
 		fail(quiet, err)
 	}
 	if _, linked := client.LoadLink(); linked {
@@ -70,7 +72,7 @@ func main() {
 	tell(quiet, "Iris је инсталиран.\n\nОтвори нов терминал и покрени команду са стране Додај уређај:\n\niris connect …")
 }
 
-func install(dir string, dry bool) error {
+func install(dir string, dry, boot bool) error {
 	leave(dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -123,10 +125,14 @@ func install(dir string, dry bool) error {
 	}); err != nil {
 		return err
 	}
+	if boot {
+		return exec.Command(tray, "/boot").Start()
+	}
 	return exec.Command(tray).Start()
 }
 
 func uninstall(dir string) error {
+	client.SetBoot(false) // without administrator rights the task stays, with nothing to start
 	leave(dir)
 	if k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
 		k.DeleteValue("Iris")

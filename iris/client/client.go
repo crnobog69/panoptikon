@@ -28,6 +28,9 @@ import (
 
 var Version = "dev"
 
+// tag is only for trying a copy next to the real one: -ldflags "-X panoptikon/iris/client.tag=Proba".
+var tag string
+
 const (
 	keepUnsent   = 20_000 // slots, a bit over two days
 	perReport    = 500
@@ -47,7 +50,7 @@ func Dir() string {
 	if err != nil {
 		d = "."
 	}
-	return filepath.Join(d, "Iris")
+	return filepath.Join(d, "Iris"+tag)
 }
 
 func load(name string, v any) error {
